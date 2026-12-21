@@ -33,7 +33,7 @@ jobs:
         run: python -m unittest -v test_app
       - name: Package standalone Windows executable
         run: .\.venv\Scripts\python.exe -m PyInstaller --clean --noconfirm --onefile --console --noupx --name ChamCong --add-data "index.html:." --hidden-import xlsxwriter --collect-data holidays --copy-metadata holidays --add-data "THIRD_PARTY.txt:." app.py
-      - name: Test packaged EXE in Edge, restart and download Excel
+      - name: Check packaged calendar, Excel import and export on Windows
         run: python smoke_windows.py dist/ChamCong.exe
       - uses: actions/upload-artifact@v4
         with:

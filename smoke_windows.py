@@ -44,7 +44,7 @@ def verify(src):
         errors=[]
         with running(exe):
             page=chrome.new_page(viewport={'width':1440,'height':1000})
-            page.on('pageerror',lambda e:errors.append(str(e)))
+            page.on('pageerror',lambda e:(print('JS error',e),errors.append(str(e))))
             page.goto(URL)
             page.fill('[name=pw]',password)
             page.fill('[name=confirm]',password)
@@ -82,7 +82,7 @@ def verify(src):
             print('PASS setup and account creation')
         with running(exe):
             page=chrome.new_page(viewport={'width':1440,'height':1000})
-            page.on('pageerror',lambda e:errors.append(str(e)))
+            page.on('pageerror',lambda e:(print('JS error',e),errors.append(str(e))))
             page.goto(URL)
             page.fill('[name=id]','GS01')
             page.fill('[name=pw]',password)

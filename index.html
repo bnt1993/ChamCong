@@ -191,6 +191,10 @@ async function holidayHints(){
  }catch(e){box.textContent=e.message}
 }
 let selectedPerson='',selectedGroup=''
+let cellId='',day=0,focusId=0,lastAlerts=''
+const hours=m=>+(m/60).toFixed(2)
+const leaveM=xs=>xs.reduce((m,x)=>m+(x.status==='done'?x.minutes:0),0)
+const planned=s=>s.plan.reduce((m,d)=>m+d.minutes,0)
 function monthGrid(){
  const all=state.people.filter(u=>state.roster[u.id])
  if(!all.length)return '<section>Chưa có nhân sự được phân ca.</section>'
