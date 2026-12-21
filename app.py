@@ -1,4 +1,6 @@
 import calendar
+import rotation
+from attendance_report import export_excel
 import hashlib, secrets, time, sqlite3, json, re, webbrowser, sys, threading
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -33,16 +35,16 @@ def month_plan(month, holidays):
              'minutes':0 if d.weekday()==6 or d.isoformat() in holidays else WORK_MIN}
             for d in (first+timedelta(days=j) for j in range(calendar.monthrange(first.year,first.month)[1]))]
 
-WORK_MIN=480
-def leave_period(d,p):
+WORK_MIN=570
+def leave_period(d,p,code):
     try:
         a,b=[datetime.strptime(p[k],'%H:%M') for k in ('start','finish')]
     except (KeyError,ValueError):
         raise ValueError('Chọn giờ bắt đầu và kết thúc nghỉ.')
     lo,hi=[t.hour*60+t.minute for t in (a,b)]
-    check(480<=lo<hi<=1020,'Chọn giờ trong khoảng 08:00–17:00.')
-    amount=hi-lo-max(0,min(hi,780)-max(lo,720))
-    check(amount>0,'Giờ nghỉ trưa không tính phép.')
+    start,end=rotation.CODES[code]
+    check(rotation.minute(start)<=lo<hi<=rotation.minute(end),f'Ca {code} chỉ cho nghỉ trong khoảng {start}–{end}.')
+    amount=hi-lo
     return (d.isoformat()+a.strftime(' %H:%M:00'),d.isoformat()+b.strftime(' %H:%M:00'),amount)
 
 def init():
@@ -56,6 +58,8 @@ def init():
         CREATE TABLE IF NOT EXISTS holidays(day TEXT PRIMARY KEY,title TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS leaves(num INTEGER PRIMARY KEY,uid TEXT,start TEXT,finish TEXT,status TEXT,reason TEXT,supervisor TEXT,head TEXT,note TEXT,minutes INTEGER);
         CREATE TABLE IF NOT EXISTS leave_history(num INTEGER,actor TEXT,stamp TEXT,event TEXT,details TEXT);
+        CREATE TABLE IF NOT EXISTS rotations(uid TEXT,since TEXT,seq TEXT,PRIMARY KEY(uid,since));
+        CREATE TABLE IF NOT EXISTS overrides(uid TEXT,day TEXT,code TEXT,PRIMARY KEY(uid,day));
         """)
 
 def run(db, action, p, token, ip):
@@ -124,24 +128,50 @@ def run(db, action, p, token, ip):
                 check(q('DELETE FROM holidays WHERE day=?',(key,)).rowcount,'Ngày nghỉ không còn tồn tại.')
             q('INSERT INTO leave_history VALUES(?,?,?,?,?)',(None,user,stamp,action,json.dumps([key,title])))
         return {}
-    if action=='state':
+    if action=='schedule':
+        rotation.change(db,p,me,role,stamp)
+        return {}
+    if action in ('state','excel','day_info'):
         month=p.get('month') or stamp[:7]
         check(re.fullmatch(r'\d{4}-(0[1-9]|1[0-2])',month),'Tháng không hợp lệ.')
         scope,args={'employee':('id=?',(user,)), 'supervisor':('dept=? AND team=?',(me['dept'],me['team'])), 'head':('dept=?',(me['dept'],)), 'admin':('1',())}[role]
+        if action=='day_info':
+            check(role=='employee')
+            d=parse_date(p.get('date',''))
+            return dict(code=rotation.at_day(*rotation.load(q,user),d),off=bool(closed(db,d)))
+        if action=='excel':
+            check(role in ('supervisor','head'))
+            team=p.get('team','')
+            check(team and (role=='head' or team==me['team']))
+            scope+=" AND team=? AND role='employee'"
+            args+=(team,)
         people=[dict(x) for x in q(f'SELECT {FIELDS} FROM users WHERE '+scope+' ORDER BY name',args)]
-        old=[dict(x) for x in q('SELECT * FROM shifts WHERE uid IN (SELECT id FROM users WHERE '+scope+') AND substr(start,1,7)=? ORDER BY num DESC',args+(month,))]
+        if action=='excel':
+            check(people,'Nhóm không có nhân viên hoặc ngoài phạm vi.')
+        old=[] if action=='excel' else [dict(x) for x in q('SELECT * FROM shifts WHERE uid IN (SELECT id FROM users WHERE '+scope+') AND substr(start,1,7)=? ORDER BY num DESC',args+(month,))]
         holidays=dict(q("SELECT day,title FROM holidays WHERE substr(day,1,7)=? ORDER BY day",(month,)))
         valid=" FROM leaves WHERE uid IN (SELECT id FROM users WHERE "+scope+") AND substr(start,1,10) NOT IN (SELECT day FROM holidays)"
         shifts=[dict(x) for x in q('SELECT *'+valid+' AND substr(start,1,7)=? ORDER BY num DESC',args+(month,))]
+        plan=month_plan(month,holidays)
+        roster=rotation.roster(q,people,plan)
+        if role=='employee':
+            for d,code in zip(plan,roster[user]):
+                if d['minutes']:
+                    d['minutes']=rotation.duration(code)
+        if action=='excel':
+            return dict(report=True,me=dict(me),people=people,month=month,stamp=stamp,
+                        shifts=shifts,plan=plan,codes=rotation.CODES,roster=roster)
         target={'supervisor':'pending','head':'review','employee':'returned'}.get(role)
         alerts=[dict(x) for x in q('SELECT num,uid,start,status'+valid+' AND status=? ORDER BY num DESC',args+(target,))] if target else []
-        return dict(me=dict(me),alerts=alerts,people=people,shifts=shifts,month=month,stamp=stamp,plan=month_plan(month,holidays),old=old)
+        return dict(me=dict(me),alerts=alerts,people=people,shifts=shifts,month=month,stamp=stamp,plan=plan,old=old,codes=rotation.CODES,roster=roster)
     num=p.get('num','')
     if action=='submit':
         check(role=='employee')
         d=parse_date(p.get('date',''))
         check(not closed(db,d),'Đây là ngày nghỉ chung hoặc Chủ nhật. Không cần xin phép.')
-        start,finish,amount=leave_period(d,p)
+        code=rotation.at_day(*rotation.load(q,user),d)
+        check(p.get('code',code)==code,'Lịch ca đã thay đổi. Tải lại trước khi gửi.')
+        start,finish,amount=leave_period(d,p,code)
         check(not q("SELECT 1 FROM leaves WHERE uid=? AND start<? AND finish>? AND num<>? AND status!='returned'",(user,finish,start,num or -1)).fetchone(),'Trùng với đơn nghỉ phép đã gửi.')
         if num:
             check(q("""UPDATE leaves SET start=?,finish=?,minutes=?,status='pending',reason='',supervisor='',head=''
@@ -193,6 +223,16 @@ class Handler(BaseHTTPRequestHandler):
                 db.row_factory=sqlite3.Row
                 db.execute('BEGIN IMMEDIATE')
                 data=run(db,self.path[1:],p,sid[1] if sid else '',self.client_address[0])
+            if data.get('report'):
+                blob=export_excel(data)
+                self.send_response(200)
+                self.send_header('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+                self.send_header('Content-Disposition','attachment; filename="ChamCong-'+data['month']+'.xlsx"')
+                self.send_header('Cache-Control','no-store')
+                self.send_header('Content-Length',str(len(blob)))
+                self.end_headers()
+                self.wfile.write(blob)
+                return
         except ValueError as e:
             data={'error':str(e)}
         except sqlite3.Error:

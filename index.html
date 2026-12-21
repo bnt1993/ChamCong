@@ -23,7 +23,7 @@ aside i{background:#50e1bb;color:#122542}
 .matrix button{padding:6px;color:#087c65;background:#dff6ed}
 #msg{z-index:10}
 @media(max-width:980px){#dash{display:none}.inside #mobile{display:block}aside{position:static;width:auto;padding:12px;white-space:nowrap}aside .brand{margin:4px 8px 10px}aside button{display:inline-block;width:auto;padding:9px 11px;margin:0}aside div:last-child{overflow:auto}.work{margin:0;padding:15px}.work section{padding:15px}.work h1{font-size:21px}.cal{gap:2px}.cal small{font-size:11px}.matrix td:first-child{max-width:130px;white-space:normal}.matrix td:first-child small{display:block}}
-#shift .row{gap:8px;flex-wrap:nowrap}#shift button[type=button]{background:#edf3fe;color:#2452aa;padding:10px 4px;font-size:14px}#amount{display:block;margin-top:16px;color:#087c65}.cal .off{background:#e6e9ef;color:#65758b}.cal .taken{background:#dff6ed}form+p{margin-top:16px}</style>
+#shift .row{gap:8px;flex-wrap:nowrap}#shift button[type=button]{background:#edf3fe;color:#2452aa;padding:10px 4px;font-size:14px}#amount{display:block;margin-top:16px;color:#087c65}.cal .off{background:#e6e9ef;color:#65758b}.cal .taken{background:#dff6ed}form+p{margin-top:16px}.legend,.export{margin:16px 0;padding:16px;border-radius:12px;background:#f2f7fc}.legend{font-size:14px}.export label{margin:0;min-width:200px}.export button{background:#087b70;color:white}.export button:disabled{opacity:.5}</style>
 <header><div class="bar"><div class="brand"><i>✓</i>BNT Works</div><div id="account"></div></div></header><main id="app"></main><div id="msg" role="status"></div>
 <script>
 const $=s=>document.querySelector(s), esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
@@ -60,7 +60,7 @@ function report(){
  })
  $('#report').innerHTML='<p>'+rows.length+' đơn · Đã duyệt '+duration(total)+(count?' · Cần bạn duyệt '+count+' đơn':'')+'</p>'+table(['Nhân viên','Bắt đầu / Kết thúc','Thời lượng','Trạng thái','Thao tác','Ghi chú'],rows)
 }
-const menu=u=>({home:'Tổng quan',time:u.role==='employee'?'Xin nghỉ phép':u.role==='admin'?'Đơn nghỉ phép':'Duyệt phép',calendar:'Lịch tháng',matrix:'Bảng công',holiday:'Nghỉ công ty',...(state.old.length?{archive:'Ca cũ V2'}:{}),...(u.role==='admin'?{users:'Tài khoản'}:{}),password:'Đổi mật khẩu'})
+const menu=u=>({home:'Tổng quan',time:u.role==='employee'?'Xin nghỉ phép':u.role==='admin'?'Đơn nghỉ phép':'Duyệt phép',calendar:'Lịch tháng',matrix:'Bảng công',...(['admin','supervisor'].includes(u.role)?{schedule:'Phân ca'}:{}),holiday:'Nghỉ công ty',...(state.old.length?{archive:'Ca cũ V2'}:{}),...(u.role==='admin'?{users:'Tài khoản'}:{}),password:'Đổi mật khẩu'})
 const pendingFor=u=>({employee:'returned',supervisor:'pending',head:'review'})[u.role]
 const minutes=x=>x.minutes
 const sumHours=xs=>+(xs.reduce((a,x)=>a+minutes(x),0)/60).toFixed(2)
@@ -69,6 +69,7 @@ const dayOf=x=>+x.start.slice(8,10)
 const initials=s=>s.trim().split(/\s+/).slice(-2).map(n=>n[0]).join('').toUpperCase()
 const clip=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s
 const pathIcons={
+ schedule:"M3 5h18v16H3z M3 10h18 M8 3v4 M16 3v4 M9 15l2 2 4-4",
  holiday:'M3 5h18v16H3z M3 10h18 M8 3v4 M16 3v4 M9 15h6',archive:'M3 4h18v5H3z M5 9v12h14V9 M10 13h4',
  home:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
  time:'M8 4H5v17h14V4h-3 M9 3h6v4H9z M8 14l3 3 5-6',
@@ -137,8 +138,9 @@ function dashboard(data){
  const info=data.plan[d-1],off=!info.minutes
  rect(x,y,149,h-6,10,off?'#e9eef5':status?bg[status]:white,today?blue:border)
  t(x+13,y+24,d,16,today?blue:navy,700)
+ if(!off&&status)t(x+44,y+24,data.roster[u.id][d-1],12,grey,700)
  if(!off)t(x+134,y+24,hours(info.minutes-leaveM(xs))+' h',15,color[status]||green,700,'end')
- const note=info.holiday|| (info.sunday?'Chủ nhật':!status?'Đi làm':xs.length>1?xs.length+' đơn phép':status==='done'?'Phép '+sumHours(xs)+' h':labels[status])
+ const note=info.holiday|| (info.sunday?'Chủ nhật':!status?data.roster[u.id][d-1]+' · Đi làm':xs.length>1?xs.length+' đơn phép':status==='done'?'Phép '+sumHours(xs)+' h':labels[status])
  t(x+13,y+h-19,clip(note,15),14,color[status]||grey,600)
  hit(x,y,149,h-6,'day','Ngày '+d+' · '+note,d)
  }
@@ -177,27 +179,82 @@ function monthGrid(){
  if(page==='matrix'){
  const rows=employees.map(u=>{
  const mine=xs.filter(v=>v.uid===u.id&&v.status==='done')
- return [person(u),'<b>'+hours(planned(state)-leaveM(mine))+'</b>',hours(leaveM(mine)),...plan.map((d,i)=>{
+ return [person(u),'<b>'+hours(plan.reduce((sum,d,i)=>sum+plannedDay(u.id,i),0)-leaveM(mine))+'</b>',hours(leaveM(mine)),...plan.map((d,i)=>{
  if(!d.minutes)return d.holiday?'<b title="'+esc(d.holiday)+'">CT</b>':'CN'
  const used=leaveM(mine.filter(v=>dayOf(v)===i+1))
- return used?'<button data-nav="cell" data-val="'+esc(u.id)+'" data-day="'+(i+1)+'">'+hours(d.minutes-used)+'<br>P '+hours(used)+'</button>':hours(d.minutes)
+ return '<small>'+state.roster[u.id][i]+(u.manual.includes(i)?'*':'')+'</small><br>'+(used?'<button data-nav="cell" data-val="'+esc(u.id)+'" data-day="'+(i+1)+'">'+hours(plannedDay(u.id,i)-used)+'<br>P '+hours(used)+'</button>':hours(plannedDay(u.id,i)))
  })]
  })
- return '<section class="matrix"><h2>Bảng công dự kiến</h2><p>Thứ Hai – Thứ Bảy · '+hours(planned(state))+' giờ chuẩn/người · Chỉ trừ phép đã duyệt cuối.</p><p>P = giờ phép · CT = nghỉ công ty · CN = Chủ nhật. Số giờ theo lịch cả tháng, chưa xác nhận có mặt.</p>'+table(['Nhân viên','Giờ làm','Giờ phép',...plan.map((d,i)=>i+1)],rows)+'</section>'
+ return '<section class="matrix"><h2>Bảng công dự kiến</h2>'+downloadBox(employees)+legend()+'<p>Thứ Hai – Thứ Bảy · * Ca điều chỉnh · Chỉ trừ phép đã duyệt cuối.</p><p>P = giờ phép · CT = nghỉ công ty · CN = Chủ nhật. Số giờ theo lịch cả tháng, chưa xác nhận có mặt.</p>'+table(['Nhân viên','Giờ làm','Giờ phép',...plan.map((d,i)=>i+1)],rows)+'</section>'
  }
  const offset=(new Date(state.month+'-01T12:00:00').getDay()+6)%7
- return '<section><h2>Lịch tháng</h2><p>Chọn ngày để xem đơn. CT = nghỉ công ty · CN = Chủ nhật.</p><div class="cal">'+['T2','T3','T4','T5','T6','T7','CN'].map(v=>'<strong>'+v+'</strong>').join('')+'<span></span>'.repeat(offset)+plan.map((d,i)=>{const a=xs.filter(v=>dayOf(v)===i+1);return '<button class="'+(!d.minutes?'off':a.length?'taken':'')+'" data-nav="day" data-val="'+(i+1)+'">'+(i+1)+'<br><small>'+(d.holiday?'CT':d.sunday?'CN':a.length?a.length+' đơn':hours(d.minutes)+'h')+'</small></button>'}).join('')+'</div></section>'
+ return '<section><h2>Lịch tháng</h2>'+legend()+'<p>Chọn ngày để xem đơn. CT = nghỉ công ty · CN = Chủ nhật.</p><div class="cal">'+['T2','T3','T4','T5','T6','T7','CN'].map(v=>'<strong>'+v+'</strong>').join('')+'<span></span>'.repeat(offset)+plan.map((d,i)=>{const a=xs.filter(v=>dayOf(v)===i+1);return '<button class="'+(!d.minutes?'off':a.length?'taken':'')+'" data-nav="day" data-val="'+(i+1)+'">'+(i+1)+'<br><small>'+(d.holiday?'CT':d.sunday?'CN':a.length?a.length+' đơn':state.me.role==='employee'?state.roster[state.me.id][i]:'Làm việc')+'</small></button>'}).join('')+'</div></section>'
 }
 function daysOff(){
  const edit=state.me.role==='admin'
  return '<section><h2>Ngày nghỉ công ty</h2><p>Làm việc từ Thứ Hai đến Thứ Bảy. Chủ nhật tự động nghỉ.</p>'+(edit?'<form data-action="holiday"><div class="grid">'+field('date','Nghỉ từ ngày','date')+'<label>Đến hết ngày (tùy chọn)<input type="date" name="until"></label></div><label>Tên ngày nghỉ (tùy chọn)<input name="title" maxlength="80" placeholder="Ví dụ nghỉ Tết"></label><button>Lưu lịch nghỉ toàn công ty</button></form>':'')+'<p>Ngày nghỉ chung được ưu tiên. Đơn phép trùng ngày sẽ tạm ẩn và có hiệu lực lại khi gỡ ngày nghỉ.</p>'+table(['Ngày','Tên ngày nghỉ',''],state.plan.filter(d=>d.holiday).map(d=>[d.date.split('-').reverse().join('/'),esc(d.holiday),edit?'<button data-do="remove_day" data-id="'+d.date+'">Gỡ</button>':'']))+'</section>'
 }
+const toMinute=t=>Number(t.slice(0,2))*60+Number(t.slice(3,5))
+function plannedDay(uid,i){
+ if(!state.plan[i].minutes)return 0
+ const [a,b]=state.codes[state.roster[uid][i]]
+ return toMinute(b)-toMinute(a)
+}
+function legend(){
+ return '<div class="row legend">'+Object.entries(state.codes).map(([k,[a,b]])=>'<span><b>'+k+'</b> '+a+' – '+b+'</span>').join('')+'</div>'
+}
+function schedules(){
+ const emps=state.people.filter(p=>p.role==='employee')
+ if(!emps.length)return '<section>Chưa có nhân viên để phân ca.</section>'
+ const employee='<label>Nhân viên<select required name="id"><option value="">Chọn nhân viên</option>'+emps.map(p=>'<option value="'+esc(p.id)+'">'+esc([p.name,p.id,p.dept,p.team].join(' · '))+'</option>').join('')+'</select></label>'
+ const opts=Object.entries(state.codes).map(([k,v])=>'<option value="'+k+'">'+k+' · '+v.join('–')+'</option>').join('')
+ let html='<section><h2>Phân ca</h2>'+legend()+'<p>HC1 và HC2 là hai ca hành chính. Mỗi ca tính trọn thời gian từ đầu đến cuối.</p>'
+ if(state.me.role==='admin')html+='<h2>Chu kỳ theo tuần</h2><p>Chọn từ 1 đến 4 tuần. Tuần 1 bắt đầu từ Thứ Hai của tuần đã chọn. Để cố định ca, chỉ chọn tuần 1. Lịch lặp liên tục qua tháng và năm cho tới mốc mới.</p><form data-action="schedule"><input type="hidden" name="kind" value="cycle"><div class="grid">'+employee+field('date','Ngày trong tuần bắt đầu','date')+[1,2,3,4].map(i=>'<label>Tuần '+i+'<select name="week'+i+'" '+(i===1?'required':'')+'><option value="">'+(i===1?'Chọn ca':'Không dùng')+'</option>'+opts+'</select></label>').join('')+'</div><button>Lưu chu kỳ</button></form></section><section>'
+ html+='<h2>Điều chỉnh tạm thời</h2><p>Áp dụng trong khoảng ngày đã chọn. Thao tác này giữ nguyên thứ tự luân phiên các tuần sau.</p><form data-action="schedule"><input type="hidden" name="kind" value="override"><div class="grid">'+employee+'<label>Ca thay thế<select name="code">'+opts+'<option value="auto">Khôi phục lịch tự động</option></select></label>'+field('date','Từ ngày','date')+'<label>Đến hết ngày (tùy chọn)<input type="date" name="until"></label></div><button>Lưu điều chỉnh</button></form></section>'
+ return html+'<section><div class="row"><h2>Lịch áp dụng</h2><button data-nav="matrix">Xem bảng công</button></div>'+table(['Nhân viên','Nhóm','Chu kỳ từ Thứ Hai','Ngày đổi ca trong tháng'],emps.map(u=>[person(u),esc(u.team),u.cycles.map(c=>c.since.split('-').reverse().join('/')+' · '+c.seq.join(' → ')).join('<br>')||'HC1 mặc định',u.manual.map(i=>(i+1)+' · '+state.roster[u.id][i]).join('<br>')||'—']))+'</section>'
+}
+function downloadBox(emps){
+ if(!['supervisor','head'].includes(state.me.role))return ''
+ const teams=[...new Set(emps.map(x=>x.team))].sort()
+ return teams.length?'<div class="row export"><label>Nhóm xuất báo cáo<select id="team">'+teams.map(t=>'<option>'+esc(t)+'</option>').join('')+'</select></label><button data-do="excel">↓ Xuất Excel · '+state.month+'</button></div>':''
+}
+async function downloadExcel(btn){
+ const team=$('#team').value,m=state.month
+ btn.disabled=true
+ try{
+ const r=await fetch('/excel',{method:'POST',headers:{'X-App':'BNT','Content-Type':'application/json'},body:JSON.stringify({month:m,team})})
+ if(!r.headers.get('Content-Type')?.includes('spreadsheetml'))throw Error((await r.json()).error||'Hãy đăng nhập lại.')
+ const url=URL.createObjectURL(await r.blob()),a=document.createElement('a')
+ a.href=url;a.download='BangCong_'+team.replace(/[^\p{L}\p{N}_-]/gu,'_')+'_'+m+'.xlsx';document.body.append(a);a.click();a.remove()
+ setTimeout(()=>URL.revokeObjectURL(url),60000)
+ }catch(err){toast(err.message)}finally{btn.disabled=false}
+}
 function preview(){
  const f=$('#shift').elements
+ const times=state.codes[f.code.value]
+ if(!times)return
  const [a,b]=[f.start,f.finish].map(e=>e.valueAsNumber/60000)
- const m=b-a-Math.max(0,Math.min(b,780)-Math.max(a,720))
- const d=state.plan.find(x=>x.date===f.date.value)
- $('#amount').textContent=d&&!d.minutes||new Date(f.date.value+'T12:00:00').getDay()===0?'Ngày nghỉ chung, không cần xin phép.':m>0?'Nghỉ '+duration(m*60):'Kiểm tra giờ nghỉ'
+ $('#amount').textContent=f.date.dataset.off==='true'?'Ngày nghỉ chung, không cần xin phép.':b>a&&a>=toMinute(times[0])&&b<=toMinute(times[1])?'Nghỉ '+duration((b-a)*60):'Chọn giờ nghỉ trong ca.'
+}
+async function setPeriod(mode='full'){
+ const form=$('#shift'),f=form.elements,date=f.date.value||state.month+'-01'
+ let i=Number(date.slice(-2))-1
+ let code=state.roster[state.me.id][i],off=!state.plan[i]?.minutes
+ if(!date.startsWith(state.month)){
+  f.code.value=''
+  try{
+   const info=await api('day_info',{date})
+   if(form!==$('#shift')||f.date.value!==date)return
+   code=info.code;off=info.off
+  }catch(e){toast(e.message);return}
+ }
+ const [a,b]=state.codes[code],mid=(toMinute(a)+toMinute(b))/2
+ const half=String(Math.floor(mid/60)).padStart(2,'0')+':'+String(mid%60).padStart(2,'0')
+ f.code.value=code;f.date.dataset.off=String(off)
+ $('#period').textContent=code+' · '+a+' – '+b+' · '+duration((toMinute(b)-toMinute(a))*60)
+ for(const e of [f.start,f.finish]){e.min=a;e.max=b}
+ if(mode!=='edit'){f.start.value=mode==='pm'?half:a;f.finish.value=mode==='am'?half:b}
+ preview()
 }
 function notices(){
  return '<section><h2>Thông báo</h2><p>Các đơn cần xử lý ở tất cả các tháng</p>'+table(['Mã','Bắt đầu','Trạng thái',''],state.alerts.map(v=>[esc(v.uid),v.start,labels[v.status],'<button data-nav="notice" data-val="'+v.num+'">Xem đơn</button>']))+'</section>'
@@ -221,7 +278,7 @@ function navigate(d){
  if(k==='notice'||k==='detail'){let x=(k==='notice'?state.alerts:state.shifts).find(x=>x.num===+v);if(!x)return;month=x.start.slice(0,7);focusId=x.num;k='time'}
  page=k;act('reload');window.scrollTo(0,0)
 }
-function alertKey(s){return JSON.stringify(s.plan)+s.alerts.map(x=>x.num+'-'+x.start).join(',')}
+function alertKey(s){return JSON.stringify([s.plan,s.roster])+s.alerts.map(x=>x.num+'-'+x.start).join(',')}
 setInterval(async()=>{
  if(busy||!state?.me)return
  const prev=state
@@ -251,18 +308,19 @@ function render(){
  html='<div id="dash">'+dashboard(state)+'</div><div id="mobile">'+html+'<section><h2>Tổng quan</h2><p>'+sumHours(xs.filter(x=>x.status==='done'))+' giờ phép đã duyệt · '+xs.length+' đơn trong tháng</p><button data-nav="'+(u.role==='admin'?'users':'time')+'">'+(u.role==='admin'?'Tài khoản':tabs.time)+'</button> '+(need.length?'<button data-nav="queue">'+need.length+' đơn cần xử lý</button>':'')+'</section>'+monthGrid()+'</div></div>'
  $('#app').innerHTML=html;return
  }
+ if(page==='schedule')html+=schedules()
  if(page==='holiday')html+=daysOff()
  if(page==='archive')html+='<section><h2>Ca làm cũ V2</h2><p>Chỉ xem, tách riêng khỏi lịch dự kiến V3.</p>'+table(['Mã','Bắt đầu','Kết thúc','Trạng thái','Ghi chú'],state.old.map(x=>[esc(x.uid),esc(x.start),esc(x.finish),labels[x.status],esc(x.note)]))+'</section>'
  if(page==='alerts')html+=notices()
  if(['matrix','calendar'].includes(page))html+=monthGrid()
  if(page==='time'&&day&&!state.plan[day-1].minutes)html+='<section><h2>'+esc(state.plan[day-1].holiday||'Chủ nhật')+'</h2>Ngày nghỉ chung, không cần xin phép.</section>'
- else if(page==='time'&&u.role==='employee')html+='<section><h2 id="title">Đăng ký nghỉ phép</h2><p>Ngày đi làm đã có sẵn. Chỉ chọn ngày và giờ nghỉ. Không tính giờ trưa 12:00–13:00.</p><form data-action="submit" id="shift"><input name="num" type="hidden"><label>Ngày nghỉ<input type="date" name="date" required value="'+(day?state.plan[day-1].date:state.month===state.stamp.slice(0,7)?state.stamp.slice(0,10):'')+'"></label><div class="row"><button type="button" data-do="full">Cả ngày · 8 giờ</button><button type="button" data-do="am">Buổi sáng</button><button type="button" data-do="pm">Buổi chiều</button></div><div class="grid"><label>Từ giờ<input type="time" name="start" value="08:00" min="08:00" max="17:00" required></label><label>Đến giờ<input type="time" name="finish" value="17:00" min="08:00" max="17:00" required></label></div><strong id="amount">Nghỉ 8 giờ</strong><button>Gửi đơn nghỉ phép</button></form><button hidden id="cancel" data-do="reload">Hủy sửa</button></section>'
+ else if(page==='time'&&u.role==='employee')html+='<section><h2 id="title">Đăng ký nghỉ phép</h2><p>Ngày đi làm đã có sẵn. Chỉ chọn ngày và giờ nghỉ. Tính toàn bộ thời gian trong ca.</p><form data-action="submit" id="shift"><input name="num" type="hidden"><input name="code" type="hidden"><b id="period"></b><label>Ngày nghỉ<input type="date" name="date" required value="'+(day?state.plan[day-1].date:state.month===state.stamp.slice(0,7)?state.stamp.slice(0,10):'')+'"></label><div class="row"><button type="button" data-do="full">Cả ca</button><button type="button" data-do="am">Nửa đầu</button><button type="button" data-do="pm">Nửa sau</button></div><div class="grid"><label>Từ giờ<input type="time" name="start" value="08:00" required></label><label>Đến giờ<input type="time" name="finish" value="17:00" required></label></div><strong id="amount">Nghỉ 8 giờ</strong><button>Gửi đơn nghỉ phép</button></form><button hidden id="cancel" data-do="reload">Hủy sửa</button></section>'
  if(page==='time')html+='<section><div class="row"><h2>Đơn nghỉ phép'+(day?' · Ngày '+day:focusId?' · Đơn #'+focusId:'')+'</h2>'+(u.role!=='employee'?'<input id="search" placeholder="Tìm mã, tên, nhóm" value="'+esc(search)+'">':'')+'<div>'+(day||focusId?'<button data-nav="time">Xem cả tháng</button> ':'')+' <button data-do="reload">Làm mới</button></div></div><p><select aria-label="Trạng thái" id="filter"><option value="">Tất cả trạng thái</option>'+Object.entries(labels).map(([k,t])=>'<option value="'+k+'" '+(k===filter?'selected':'')+'>'+t+'</option>').join('')+'</select></p><div id="report"></div></section>'
  if(page==='users')html+='<section><h2>Thêm tài khoản</h2><form data-action="create"><div class="grid">'+idField+field('name','Họ và tên')+field('dept','Bộ phận')+field('team','Nhóm')+'<label>Vai trò<select name="role"><option value="employee">Nhân viên</option><option value="supervisor">Supervisor</option><option value="head">Head of</option></select></label>'+pass+'</div><button>Tạo tài khoản</button></form></section><section><h2>Danh sách tài khoản</h2>'+table(['Tài khoản','Vai trò','Bộ phận','Nhóm','Truy cập'],people.map(m=>[person(m),roles[m.role],esc(m.dept),esc(m.team),m.id===u.id?'—':'<button data-do="toggle" data-id="'+esc(m.id)+'">'+(m.active?'Khóa':'Mở khóa')+'</button>']))+'</section>'
  if(page==='password')html+='<section class="narrow"><h2>Đổi mật khẩu</h2><form data-action="password">'+field('old','Mật khẩu hiện tại','password')+field('pw','Mật khẩu mới (ít nhất 10 ký tự)','password')+field('confirm','Nhập lại mật khẩu mới','password')+'<button>Lưu và đăng nhập lại</button></form></section>'
  $('#app').innerHTML=html+'</div>'
  if($('#report'))report()
- if($('#shift'))preview()
+ if($('#shift'))setPeriod()
 }
 let busy=false,filter=''
 async function act(a,p={}){
@@ -272,25 +330,34 @@ async function act(a,p={}){
  if(p.confirm!==undefined&&p.confirm!==p.pw)throw Error('Mật khẩu nhập lại chưa khớp.')
  delete p.confirm
  if(a==='holiday'&&!confirm('Áp dụng cho toàn công ty và tạm ẩn các đơn trùng lịch nghỉ?'))return
+ if(a==='schedule'){
+ if(p.kind==='cycle'){
+ const weeks=[p.week1,p.week2,p.week3,p.week4]
+ if(weeks.some((v,i)=>v&&i&&!weeks[i-1]))throw Error('Hãy chọn tuần liên tiếp từ tuần 1.')
+ p.seq=weeks.filter(Boolean).join(',')
+ }
+ if(!confirm('Lưu lịch cho '+p.id+' từ '+p.date+(p.kind==='cycle'?' (từ Thứ Hai của tuần này)':'')+'?'))return
+ }
  if(a!=='reload')await api(a,p)
  if(a==='login'){page='home';resetView();month='';filter=''}
- if(['holiday','submit'].includes(a)){resetView();month=p.date.slice(0,7);filter=''}
+ if(['schedule','holiday','submit'].includes(a)){resetView();month=p.date.slice(0,7);filter=''}
  state=await api('state',{month});render()
- if(['holiday','remove_day','setup','create','password','submit','approve','reject','toggle'].includes(a))toast({holiday:'Đã lưu lịch nghỉ',remove_day:'Đã gỡ ngày nghỉ',setup:'Đã tạo ADMIN. Hãy đăng nhập.',create:'Đã tạo tài khoản',password:'Đã đổi mật khẩu',submit:'Đã gửi Supervisor',approve:'Đã duyệt',reject:'Đã trả lại',toggle:'Đã cập nhật truy cập'}[a])
+ if(['schedule','holiday','remove_day','setup','create','password','submit','approve','reject','toggle'].includes(a))toast({schedule:'Đã cập nhật lịch ca',holiday:'Đã lưu lịch nghỉ',remove_day:'Đã gỡ ngày nghỉ',setup:'Đã tạo ADMIN. Hãy đăng nhập.',create:'Đã tạo tài khoản',password:'Đã đổi mật khẩu',submit:'Đã gửi Supervisor',approve:'Đã duyệt',reject:'Đã trả lại',toggle:'Đã cập nhật truy cập'}[a])
  }catch(e){toast(e.message);if(e.message.includes('đăng nhập lại')){state={};render()}}finally{busy=false}
 }
 document.onsubmit=e=>{e.preventDefault();act(e.target.dataset.action,Object.fromEntries(new FormData(e.target)))}
 document.onclick=e=>{
  const d=e.target.dataset
  if(['am','pm','full'].includes(d.do)){
- const f=$('#shift').elements;f.start.value=d.do==='pm'?'13:00':'08:00';f.finish.value=d.do==='am'?'12:00':'17:00';preview();return}
+ setPeriod(d.do);return}
+ if(d.do==='excel')return downloadExcel(e.target)
  if(d.do==='remove_day'){if(confirm('Gỡ ngày nghỉ chung '+d.id+' và khôi phục các đơn phép trùng ngày?'))act('remove_day',{date:d.id});return}
  if(d.nav)return navigate(d)
  if(d.page){page=d.page;search='';act('reload')}
  if(d.do==='edit'){
  const x=state.shifts.find(x=>x.num===Number(d.id))
  const f=$('#shift').elements
- f.num.value=x.num;f.date.value=x.start.slice(0,10);f.start.value=x.start.slice(11,16);f.finish.value=x.finish.slice(11,16);preview()
+ f.num.value=x.num;f.date.value=x.start.slice(0,10);f.start.value=x.start.slice(11,16);f.finish.value=x.finish.slice(11,16);setPeriod('edit')
  $('#title').textContent='Sửa và gửi lại đơn #'+x.num
  $('#cancel').hidden=false
  $('#title').scrollIntoView()
@@ -304,7 +371,7 @@ document.onclick=e=>{
  if(d.do==='approve')return navigate({nav:'approve',val:d.id})
  if(d.do)act(d.do,{id:d.id||''})
 }
-document.onchange=e=>{if(e.target.id==='filter'){filter=e.target.value;report()}if(e.target.id==='month'){month=e.target.value;resetView();act('reload')}}
+document.onchange=e=>{if(e.target.form?.id==='shift'&&e.target.name==='date')setPeriod();if(e.target.id==='filter'){filter=e.target.value;report()}if(e.target.id==='month'){month=e.target.value;resetView();act('reload')}}
 document.oninput=e=>{if(e.target.form?.id==='shift')preview();if(e.target.id==='search'){search=e.target.value;report()}}
 act('reload')
 </script></html>

@@ -1,17 +1,33 @@
-# BNT Works – Chấm công V3
+# BNT Works – Chấm công V4
 
-Chấm công nhân viên theo lịch 6 ngày mỗi tuần. Nhân viên khai ngày và giờ nghỉ phép. Supervisor duyệt theo nhóm, Head of duyệt cuối theo bộ phận. Admin quản lý tài khoản và ngày nghỉ chung.
+Ứng dụng web dùng chung cho nhân viên, Supervisor, Head of và Admin. Bảng công dự kiến lấy giờ phân ca từ Thứ Hai đến Thứ Bảy, loại ngày công ty nghỉ và trừ phép đã duyệt cuối. Không trừ thời gian nghỉ giữa ca.
+
+| Mã | Ca | Giờ | Thời lượng |
+|---|---|---|---|
+| C1 | Ca 1 | 06:00–14:30 | 8 giờ 30 phút |
+| C2 | Ca 2 | 14:30–23:00 | 8 giờ 30 phút |
+| HC1 | Hành chính dài | 08:00–17:30 | 9 giờ 30 phút |
+| HC2 | Hành chính ngắn | 08:00–16:30 | 8 giờ 30 phút |
 
 ## Chạy thử trên Windows
 
-1. Cài Python 3.11 trở lên. Ứng dụng chỉ dùng thư viện chuẩn.
-2. Tải và giải nén mã nguồn, sau đó mở `MoApp.bat`.
-3. Vào [ứng dụng trên máy này](http://127.0.0.1:8765), đặt mật khẩu cho `ADMIN` và đăng nhập để tạo tài khoản.
+1. Cài Python 3.11 trở lên và giải nén mã nguồn vào thư mục có quyền ghi.
+2. Mở `MoApp.bat`. Nếu thiếu XlsxWriter, trình khởi chạy sẽ dùng pip để cài thư viện trên máy chủ, cần Internet lần đầu. Cũng có thể chạy `py -3 -m pip install -r requirements.txt` rồi `py -3 app.py`. Không có thư viện này thì vẫn dùng được các chức năng ngoài xuất Excel.
+3. Vào [ứng dụng trên máy này](http://127.0.0.1:8765), đặt mật khẩu cho `ADMIN`, đăng nhập và tạo tài khoản. Đặt đúng tên bộ phận và nhóm.
 
-Xem [hướng dẫn sử dụng và nâng cấp](HuongDan.txt) để thiết lập nhóm, thử nghiệm trên mạng nội bộ và chuyển dữ liệu từ V2.
+## Phân ca
 
-## Dữ liệu và kiểm thử
+- **Admin** vào **Phân ca**, chọn nhân viên, ngày thuộc tuần đầu tiên và chu kỳ 1–4 tuần. Ví dụ tuần 1 C1, tuần 2 C2, để trống tuần 3 và 4. Lịch đổi mỗi Thứ Hai, lặp qua các tháng và năm, kể cả tuần có ngày nghỉ. Chỉ chọn tuần 1 nếu muốn ca cố định. Mặc định HC1 khi chưa có thiết lập. Mốc mới có hiệu lực từ Thứ Hai của tuần đã chọn đến mốc tiếp theo.
+- **Supervisor** chỉ đổi ca tạm thời cho nhân viên cùng nhóm, cùng bộ phận. Trong **Phân ca**, chọn khoảng ngày và ca mới. Có thể chọn **Khôi phục lịch tự động**. Điều chỉnh tạm thời ưu tiên hơn chu kỳ. Admin cũng có thể điều chỉnh.
+- Nếu thay đổi làm khác ca của ngày đã có đơn chờ hoặc đã duyệt, ứng dụng từ chối toàn bộ thay đổi và báo ngày xung đột. Có thể giữ nguyên ca ngày đó bằng điều chỉnh tạm thời trước khi đổi chu kỳ.
+- **Nhân viên** chỉ khai ngày và giờ nghỉ phép theo ca. Nửa ca bằng một nửa thời lượng khung. Supervisor duyệt trước, Head of duyệt cuối.
 
-Dữ liệu nằm trong `chamcong.db`. Dừng ứng dụng trước khi sao lưu. Không đưa cơ sở dữ liệu hoặc thông tin nhân viên lên GitHub. Chế độ LAN dùng HTTP, chỉ dùng dữ liệu mẫu trong mạng thử nghiệm cô lập.
+## Xuất Excel theo nhóm
 
-Chạy `python test_app.py` để kiểm thử trên cơ sở dữ liệu tạm.
+Vào **Bảng công**, chọn tháng và nhóm, bấm **Xuất Excel**. Supervisor chỉ có nhóm mình. Head of chọn từng nhóm trong bộ phận. Máy chủ xác thực quyền mỗi lần tải. Tệp chứa Tổng hợp, Giờ công, Lịch ca và Nghỉ phép. Thời gian hiển thị theo giờ thập phân. Bảng công là lịch dự kiến cả tháng, chưa xét ngày vào làm hoặc nghỉ việc. Khóa đăng nhập không xóa nhân viên khỏi báo cáo.
+
+## Nâng cấp, lưu trữ và kiểm thử
+
+Dừng bản cũ và sao lưu `chamcong.db` trước khi chuyển sang V4. Đơn phép V3 giữ nguyên số phút đã ghi. Xem [hướng dẫn](HuongDan.txt) để thiết lập mạng thử nghiệm. Chế độ LAN dùng HTTP, chỉ dùng dữ liệu mẫu trong mạng cô lập. Không đưa cơ sở dữ liệu hay báo cáo nhân sự lên GitHub.
+
+Để kiểm thử, cài thêm `openpyxl` rồi chạy `python test_app.py`. Kiểm thử dùng cơ sở dữ liệu tạm.
