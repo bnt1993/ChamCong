@@ -287,6 +287,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send(json.dumps(data).encode(),'application/json',cookie)
 
 if __name__=='__main__':
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', errors='replace')
     init()
     server=ThreadingHTTPServer(('0.0.0.0' if '--lan' in sys.argv else '127.0.0.1',8765),Handler)
     print('Chấm công - http://127.0.0.1:8765 - Ctrl+C to stop')
