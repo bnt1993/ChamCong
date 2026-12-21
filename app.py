@@ -8,7 +8,9 @@ from datetime import datetime, timezone, timedelta
 from contextlib import closing
 
 ROOT = Path(__file__).resolve().parent
-DB = ROOT / 'chamcong.db'
+# PyInstaller extracts bundled resources into a temporary folder.
+DATA_DIR = Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False) else ROOT
+DB = DATA_DIR / 'chamcong.db'
 VN = timezone(timedelta(hours=7))
 FIELDS = 'id,name,role,dept,team,active'
 def check(ok, msg='Bạn không có quyền thực hiện thao tác này.'):
@@ -244,5 +246,12 @@ if __name__=='__main__':
     init()
     server=ThreadingHTTPServer(('0.0.0.0' if '--lan' in sys.argv else '127.0.0.1',8765),Handler)
     print('BNT Works - http://127.0.0.1:8765 - Ctrl+C to stop')
-    webbrowser.open('http://127.0.0.1:8765')
-    server.serve_forever()
+    print('Database:', DB)
+    if '--no-browser' not in sys.argv:
+        webbrowser.open('http://127.0.0.1:8765')
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()

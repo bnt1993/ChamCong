@@ -1,0 +1,78 @@
+name: Windows EXE release
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/windows-release.yml']
+permissions:
+  contents: read
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 18
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Install test and packaging dependencies
+        run: |
+          python -m pip install -r requirements.txt openpyxl playwright
+          python -m venv .venv
+          .\.venv\Scripts\python.exe -m pip install -r requirements.txt "pyinstaller>=6.12,<7"
+      - name: Test roles, rotations, holidays and Excel
+        run: python -m unittest -v test_app
+      - name: Package standalone Windows executable
+        run: .\.venv\Scripts\python.exe -m PyInstaller --clean --noconfirm --onefile --console --noupx --name BNT-ChamCong --add-data "index.html:." --hidden-import xlsxwriter app.py
+      - name: Test packaged EXE in Edge, restart and download Excel
+        run: python smoke_windows.py dist/BNT-ChamCong.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: dist/BNT-ChamCong.exe
+          if-no-files-found: error
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v4.0.0
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-exe
+      - name: Publish tested binary with SHA256
+        run: |
+          set -eu
+          sha256sum BNT-ChamCong.exe > SHA256SUMS.txt
+          cat > notes.md <<'EOF'
+          **Windows 64-bit** · Tải BNT-ChamCong.exe và chạy từ thư mục có quyền ghi. Không cần cài Python hoặc Excel. Bản chưa ký số.
+
+          - Phân ca theo tuần, điều chỉnh lịch tạm thời và duyệt phép hai cấp.
+          - Xuất Excel theo nhóm với bốn trang tính.
+          - Khi nâng cấp, dừng ứng dụng cũ và sao lưu chamcong.db. Đặt EXE cạnh tệp dữ liệu trước khi mở. Giữ cửa sổ ứng dụng mở khi sử dụng.
+          - Mặc định chạy cục bộ tại http://127.0.0.1:8765. Chế độ LAN dùng HTTP, chỉ dùng dữ liệu mẫu trong mạng thử nghiệm cô lập.
+          EOF
+          gh release create "$TAG" BNT-ChamCong.exe SHA256SUMS.txt --target "$GITHUB_SHA" --title "BNT Works – Chấm công V4.0.0 | Windows x64" --notes-file notes.md
+      - name: Verify release and download checksum
+        run: |
+          set -eu
+          gh release view "$TAG" --json url,assets,isDraft,targetCommitish
+          mkdir verify
+          gh release download "$TAG" --dir verify --pattern BNT-ChamCong.exe
+          cd verify
+          sha256sum -c ../SHA256SUMS.txt
+          sha256sum BNT-ChamCong.exe

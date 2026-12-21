@@ -31,3 +31,9 @@ Vào **Bảng công**, chọn tháng và nhóm, bấm **Xuất Excel**. Supervis
 Dừng bản cũ và sao lưu `chamcong.db` trước khi chuyển sang V4. Đơn phép V3 giữ nguyên số phút đã ghi. Xem [hướng dẫn](HuongDan.txt) để thiết lập mạng thử nghiệm. Chế độ LAN dùng HTTP, chỉ dùng dữ liệu mẫu trong mạng cô lập. Không đưa cơ sở dữ liệu hay báo cáo nhân sự lên GitHub.
 
 Để kiểm thử, cài thêm `openpyxl` rồi chạy `python test_app.py`. Kiểm thử dùng cơ sở dữ liệu tạm.
+
+## Bản EXE Windows 64-bit
+
+Tải [BNT-ChamCong.exe](https://github.com/bnt1993/ChamCong/releases/latest/download/BNT-ChamCong.exe) về thư mục riêng có quyền ghi và mở trực tiếp. Bản EXE đã tích hợp Python, giao diện và XlsxWriter. Giữ cửa sổ ứng dụng mở khi sử dụng. Nhấn Ctrl+C để dừng. Dùng tham số `--lan` để thử nghiệm trong mạng cô lập.
+
+Dữ liệu được lưu trong `chamcong.db` bên cạnh EXE. Để nâng cấp, dừng bản cũ, sao lưu cơ sở dữ liệu và đặt EXE cùng thư mục với tệp dữ liệu trước khi chạy. Tránh chạy nhiều bản cùng lúc. Bản phát hành chưa ký số.
