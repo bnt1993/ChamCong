@@ -32,13 +32,13 @@ jobs:
       - name: Test roles, rotations, holidays and Excel
         run: python -m unittest -v test_app
       - name: Package standalone Windows executable
-        run: .\.venv\Scripts\python.exe -m PyInstaller --clean --noconfirm --onefile --console --noupx --name BNT-ChamCong --add-data "index.html:." --hidden-import xlsxwriter app.py
+        run: .\.venv\Scripts\python.exe -m PyInstaller --clean --noconfirm --onefile --console --noupx --name ChamCong --add-data "index.html:." --hidden-import xlsxwriter app.py
       - name: Test packaged EXE in Edge, restart and download Excel
-        run: python smoke_windows.py dist/BNT-ChamCong.exe
+        run: python smoke_windows.py dist/ChamCong.exe
       - uses: actions/upload-artifact@v4
         with:
           name: windows-exe
-          path: dist/BNT-ChamCong.exe
+          path: dist/ChamCong.exe
           if-no-files-found: error
   publish:
     needs: package
@@ -49,7 +49,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      TAG: v4.0.0
+      TAG: v5.0.0
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -57,22 +57,23 @@ jobs:
       - name: Publish tested binary with SHA256
         run: |
           set -eu
-          sha256sum BNT-ChamCong.exe > SHA256SUMS.txt
+          sha256sum ChamCong.exe > SHA256SUMS.txt
           cat > notes.md <<'EOF'
-          **Windows 64-bit** · Tải BNT-ChamCong.exe và chạy từ thư mục có quyền ghi. Không cần cài Python hoặc Excel. Bản chưa ký số.
+          **Windows 64-bit** · Tải ChamCong.exe và chạy từ thư mục có quyền ghi. Không cần cài Python hoặc Excel. Bản chưa ký số.
 
-          - Phân ca theo tuần, điều chỉnh lịch tạm thời và duyệt phép hai cấp.
+          - Tạo tài khoản và chu kỳ ca từ Excel. Bảng công dạng lịch có màu theo trạng thái.
+          - Supervisor duyệt đơn nhân viên. Head of duyệt đơn Supervisor. Đơn nhân viên đã được Supervisor duyệt ở V4 sẽ hoàn tất khi nâng cấp.
           - Xuất Excel theo nhóm với bốn trang tính.
           - Khi nâng cấp, dừng ứng dụng cũ và sao lưu chamcong.db. Đặt EXE cạnh tệp dữ liệu trước khi mở. Giữ cửa sổ ứng dụng mở khi sử dụng.
           - Mặc định chạy cục bộ tại http://127.0.0.1:8765. Chế độ LAN dùng HTTP, chỉ dùng dữ liệu mẫu trong mạng thử nghiệm cô lập.
           EOF
-          gh release create "$TAG" BNT-ChamCong.exe SHA256SUMS.txt --target "$GITHUB_SHA" --title "BNT Works – Chấm công V4.0.0 | Windows x64" --notes-file notes.md
+          gh release create "$TAG" ChamCong.exe SHA256SUMS.txt --target "$GITHUB_SHA" --title "Chấm công V5.0.0 | Windows x64" --notes-file notes.md
       - name: Verify release and download checksum
         run: |
           set -eu
           gh release view "$TAG" --json url,assets,isDraft,targetCommitish
           mkdir verify
-          gh release download "$TAG" --dir verify --pattern BNT-ChamCong.exe
+          gh release download "$TAG" --dir verify --pattern ChamCong.exe
           cd verify
           sha256sum -c ../SHA256SUMS.txt
-          sha256sum BNT-ChamCong.exe
+          sha256sum ChamCong.exe

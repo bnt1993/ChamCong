@@ -1,4 +1,4 @@
-# BNT Works – Chấm công V4
+# Chấm công V5
 
 Ứng dụng web dùng chung cho nhân viên, Supervisor, Head of và Admin. Bảng công dự kiến lấy giờ phân ca từ Thứ Hai đến Thứ Bảy, loại ngày công ty nghỉ và trừ phép đã duyệt cuối. Không trừ thời gian nghỉ giữa ca.
 
@@ -12,15 +12,21 @@
 ## Chạy thử trên Windows
 
 1. Cài Python 3.11 trở lên và giải nén mã nguồn vào thư mục có quyền ghi.
-2. Mở `MoApp.bat`. Nếu thiếu XlsxWriter, trình khởi chạy sẽ dùng pip để cài thư viện trên máy chủ, cần Internet lần đầu. Cũng có thể chạy `py -3 -m pip install -r requirements.txt` rồi `py -3 app.py`. Không có thư viện này thì vẫn dùng được các chức năng ngoài xuất Excel.
+2. Mở `MoApp.bat`. Nếu thiếu thư viện Excel, trình khởi chạy sẽ dùng pip để cài thư viện trên máy chủ, cần Internet lần đầu. Cũng có thể chạy `py -3 -m pip install -r requirements.txt` rồi `py -3 app.py`.
 3. Vào [ứng dụng trên máy này](http://127.0.0.1:8765), đặt mật khẩu cho `ADMIN`, đăng nhập và tạo tài khoản. Đặt đúng tên bộ phận và nhóm.
+
+## Tài khoản và lịch
+
+Admin vào **Tài khoản → Tải mẫu Excel**. Điền trang Nhân sự theo trang Hướng dẫn rồi bấm Nhập Excel. Tệp .xlsx tối đa 5 MB, 500 dòng. Nếu có mã trùng hoặc lỗi, không tạo tài khoản nào. Mật khẩu trong tệp là thông tin nhạy cảm, hãy giữ kín và xóa bản đã điền sau khi bàn giao. Không tải danh sách thật lên GitHub.
+
+Bảng công hiển thị theo tháng. Xanh lá là ngày làm việc, đỏ là Chủ nhật hoặc công ty nghỉ, vàng là có đơn phép đang chờ hoặc đã duyệt. Chỉ trừ giờ đã duyệt. Chọn nhóm và người để xem lịch. Khi nâng cấp từ V4, đơn nhân viên chờ Head of đã được Supervisor xác nhận sẽ tự hoàn tất. Đơn thiếu xác nhận chuyển về chờ Supervisor. Hãy sao lưu dữ liệu trước khi chạy V5.
 
 ## Phân ca
 
-- **Admin** vào **Phân ca**, chọn nhân viên, ngày thuộc tuần đầu tiên và chu kỳ 1–4 tuần. Ví dụ tuần 1 C1, tuần 2 C2, để trống tuần 3 và 4. Lịch đổi mỗi Thứ Hai, lặp qua các tháng và năm, kể cả tuần có ngày nghỉ. Chỉ chọn tuần 1 nếu muốn ca cố định. Mặc định HC1 khi chưa có thiết lập. Mốc mới có hiệu lực từ Thứ Hai của tuần đã chọn đến mốc tiếp theo.
+- **Admin** vào **Tài khoản**, chọn nhân viên, ngày thuộc tuần đầu tiên và chu kỳ 1–4 tuần. Ví dụ tuần 1 C1, tuần 2 C2, để trống tuần 3 và 4. Lịch đổi mỗi Thứ Hai, lặp qua các tháng và năm, kể cả tuần có ngày nghỉ. Chỉ chọn tuần 1 nếu muốn ca cố định. Mặc định HC1 khi chưa có thiết lập. Mốc mới có hiệu lực từ Thứ Hai của tuần đã chọn đến mốc tiếp theo.
 - **Supervisor** chỉ đổi ca tạm thời cho nhân viên cùng nhóm, cùng bộ phận. Trong **Phân ca**, chọn khoảng ngày và ca mới. Có thể chọn **Khôi phục lịch tự động**. Điều chỉnh tạm thời ưu tiên hơn chu kỳ. Admin cũng có thể điều chỉnh.
 - Nếu thay đổi làm khác ca của ngày đã có đơn chờ hoặc đã duyệt, ứng dụng từ chối toàn bộ thay đổi và báo ngày xung đột. Có thể giữ nguyên ca ngày đó bằng điều chỉnh tạm thời trước khi đổi chu kỳ.
-- **Nhân viên** chỉ khai ngày và giờ nghỉ phép theo ca. Nửa ca bằng một nửa thời lượng khung. Supervisor duyệt trước, Head of duyệt cuối.
+- **Nhân viên** chỉ khai ngày và giờ nghỉ phép theo ca. Nửa ca bằng một nửa thời lượng khung. Supervisor duyệt đơn nhân viên trong nhóm. Supervisor vào **Công của tôi** để gửi đơn của mình cho Head of cùng bộ phận. Mỗi đơn chỉ có một cấp duyệt.
 
 ## Xuất Excel theo nhóm
 
@@ -28,12 +34,12 @@ Vào **Bảng công**, chọn tháng và nhóm, bấm **Xuất Excel**. Supervis
 
 ## Nâng cấp, lưu trữ và kiểm thử
 
-Dừng bản cũ và sao lưu `chamcong.db` trước khi chuyển sang V4. Đơn phép V3 giữ nguyên số phút đã ghi. Xem [hướng dẫn](HuongDan.txt) để thiết lập mạng thử nghiệm. Chế độ LAN dùng HTTP, chỉ dùng dữ liệu mẫu trong mạng cô lập. Không đưa cơ sở dữ liệu hay báo cáo nhân sự lên GitHub.
+Dừng bản cũ và sao lưu `chamcong.db` trước khi chuyển sang V5. Đơn phép V3 giữ nguyên số phút đã ghi. Xem [hướng dẫn](HuongDan.txt) để thiết lập mạng thử nghiệm. Chế độ LAN dùng HTTP, chỉ dùng dữ liệu mẫu trong mạng cô lập. Không đưa cơ sở dữ liệu hay báo cáo nhân sự lên GitHub.
 
 Để kiểm thử, cài thêm `openpyxl` rồi chạy `python test_app.py`. Kiểm thử dùng cơ sở dữ liệu tạm.
 
 ## Bản EXE Windows 64-bit
 
-Tải [BNT-ChamCong.exe](https://github.com/bnt1993/ChamCong/releases/latest/download/BNT-ChamCong.exe) về thư mục riêng có quyền ghi và mở trực tiếp. Bản EXE đã tích hợp Python, giao diện và XlsxWriter. Giữ cửa sổ ứng dụng mở khi sử dụng. Nhấn Ctrl+C để dừng. Dùng tham số `--lan` để thử nghiệm trong mạng cô lập.
+Tải [ChamCong.exe](https://github.com/bnt1993/ChamCong/releases/latest/download/ChamCong.exe) về thư mục riêng có quyền ghi và mở trực tiếp. Bản EXE đã tích hợp Python, giao diện và XlsxWriter. Giữ cửa sổ ứng dụng mở khi sử dụng. Nhấn Ctrl+C để dừng. Dùng tham số `--lan` để thử nghiệm trong mạng cô lập.
 
 Dữ liệu được lưu trong `chamcong.db` bên cạnh EXE. Để nâng cấp, dừng bản cũ, sao lưu cơ sở dữ liệu và đặt EXE cùng thư mục với tệp dữ liệu trước khi chạy. Tránh chạy nhiều bản cùng lúc. Bản phát hành chưa ký số.

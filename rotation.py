@@ -32,8 +32,8 @@ def load(q,uid):
 def change(db,p,user,role,stamp):
     q=db.execute
     uid=p.get('id','').strip().upper()
-    target=q("SELECT * FROM users WHERE id=? AND role='employee'",(uid,)).fetchone()
-    if not target or not (role=='admin' or (role=='supervisor' and
+    target=q("SELECT * FROM users WHERE id=? AND role IN ('employee','supervisor')",(uid,)).fetchone()
+    if not target or not (role=='admin' or (role=='supervisor' and target['role']=='employee' and
         (target['dept'],target['team'])==(user['dept'],user['team']))):
         raise ValueError('Không có quyền phân ca nhân viên này.')
     start=date.fromisoformat(p.get('date',''))
@@ -73,7 +73,7 @@ def roster(q,people,plan):
     result={}
     days=[date.fromisoformat(d['date']) for d in plan]
     for p in people:
-        if p['role']!='employee':
+        if p['role'] not in ('employee','supervisor'):
             continue
         patterns,changes=load(q,p['id'])
         result[p['id']]=[at_day(patterns,changes,d) for d in days]

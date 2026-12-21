@@ -23,7 +23,7 @@ def running(exe):
                 raise RuntimeError('Executable stopped before the test')
             try:
                 with urllib.request.urlopen(URL,timeout=2) as r:
-                    assert b'BNT Works' in r.read()
+                    assert 'Chấm công'.encode() in r.read()
                 break
             except OSError:
                 time.sleep(.5)
@@ -36,7 +36,7 @@ def running(exe):
 
 def verify(src):
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
-        appdir=Path(tmp)/'BNT Works'
+        appdir=Path(tmp)/'Cham Cong'
         appdir.mkdir()
         exe=Path(shutil.copy2(src,appdir))
         password=secrets.token_urlsafe(18)
@@ -55,10 +55,24 @@ def verify(src):
             page.click('#dash [data-nav=users]')
             for uid,role in [('NV01','employee'),('GS01','supervisor')]:
                 for k,v in dict(id=uid,name=uid,dept='Kho',team='A',pw=password).items():
-                    page.fill('form [name='+k+']',v)
+                    page.fill('form[data-action=create] [name='+k+']',v)
                 page.select_option('select[name=role]',role)
                 page.click('form[data-action=create] button')
                 page.locator('tbody').get_by_text(uid,exact=False).first.wait_for()
+            with page.expect_download() as template:
+                page.click('[data-do=template]')
+            staff=Path(tmp)/'staff.xlsx'
+            template.value.save_as(staff)
+            workbook=load_workbook(staff)
+            workbook.active.append(['NV02','Test','Kho','A','Nhân viên',password,'2025-01-06','C1','C2'])
+            workbook.save(staff)
+            page.set_input_files('#staff',staff)
+            page.click('[data-do=upload]')
+            page.locator('tbody').get_by_text('NV02',exact=False).first.wait_for()
+            page.click('aside [data-nav=schedule]')
+            page.wait_for_selector('input[value=override]',state='attached')
+            assert not page.locator('input[value=cycle]').count()
+            print('PASS template, Excel import and shift override screen')
             page.close()
             assert (appdir/'chamcong.db').stat().st_size>0
             print('PASS setup and account creation')
@@ -70,12 +84,25 @@ def verify(src):
             page.fill('[name=pw]',password)
             page.click('form[data-action=login] button')
             page.click('#dash [data-nav=matrix]')
+            assert not page.locator('[data-nav=calendar]').count()
+            assert page.locator('.days button.workday').count()>20
+            assert page.locator('.days button.rest').count()>=4
+            page.click('aside [data-nav=mine]')
+            page.wait_for_selector('#period')
+            page.fill('#shift input[name=date]','2026-12-21')
+            page.click('#shift [data-do=full]')
+            page.click('#shift button:not([type])')
+            page.locator('#report tbody').get_by_text('Chờ Head of',exact=True).wait_for()
+            page.click('aside [data-nav=matrix]')
+            page.wait_for_selector('.days button.permit')
+            assert page.locator('#personPick').input_value()=='GS01'
+            print('PASS supervisor leave submission and calendar colors')
             with page.expect_download() as d:
                 page.click('[data-do=excel]')
             sample=Path(tmp)/'test.xlsx'
             d.value.save_as(sample)
             book=load_workbook(sample,data_only=True)
-            assert len(book.sheetnames)==4 and book.worksheets[0]['A6'].value=='NV01'
+            assert len(book.sheetnames)==4 and {book.worksheets[0][f'A{i}'].value for i in range(6,9)}=={'GS01','NV01','NV02'}
             book.close()
             assert not errors, errors
             print('PASS restart, supervisor login, Excel download and contents')

@@ -1,5 +1,6 @@
 import calendar
 import rotation
+import staff_import
 from attendance_report import export_excel
 import hashlib, secrets, time, sqlite3, json, re, webbrowser, sys, threading
 from pathlib import Path
@@ -62,6 +63,9 @@ def init():
         CREATE TABLE IF NOT EXISTS leave_history(num INTEGER,actor TEXT,stamp TEXT,event TEXT,details TEXT);
         CREATE TABLE IF NOT EXISTS rotations(uid TEXT,since TEXT,seq TEXT,PRIMARY KEY(uid,since));
         CREATE TABLE IF NOT EXISTS overrides(uid TEXT,day TEXT,code TEXT,PRIMARY KEY(uid,day));
+        -- V4 employee requests already signed by a Supervisor have their final approval.
+        UPDATE leaves SET status=CASE WHEN coalesce(supervisor,'')='' THEN 'pending' ELSE 'done' END
+        WHERE status='review' AND uid IN (SELECT id FROM users WHERE role='employee');
         """)
 
 def run(db, action, p, token, ip):
@@ -102,12 +106,28 @@ def run(db, action, p, token, ip):
         q('UPDATE users SET pw=? WHERE id=?',(password(pw),user))
         q('DELETE FROM sessions WHERE uid=?',(user,))
         return {'cookie':''}
+    if action=='template':
+        check(admin)
+        return {'template':True}
+    if action=='import':
+        check(admin)
+        items=staff_import.read_staff(p.get('file',''))
+        for n,account in items:
+            try:
+                run(db,'create',account,token,ip)
+            except ValueError as e:
+                raise ValueError(f'Dòng {n} · {e} Chưa nhập tài khoản nào.')
+        return {'created':len(items)}
     if action=='create':
         check(admin)
         name,dept,team,r=[p.get(k,'').strip() for k in ('name','dept','team','role')]
         check(re.fullmatch('[A-Z0-9_-]{1,32}',uid) and r in ('employee','supervisor','head') and all(0<len(s)<=80 for s in (name,dept,team)), 'Kiểm tra mã, tên, vai trò, bộ phận và nhóm.')
         check(not q('SELECT 1 FROM users WHERE id=?',(uid,)).fetchone(),'Mã nhân viên đã tồn tại.')
         q('INSERT INTO users VALUES(?,?,?,?,?,1,?)',(uid,name,r,dept,team,password(pw)))
+        if r in ('employee','supervisor') and p.get('seq'):
+            stamp=datetime.now(VN).strftime('%Y-%m-%d %H:%M:%S')
+            rotation.change(db,dict(id=uid,kind='cycle',date=p.get('date') or stamp[:10],
+                                    seq=p['seq']),me,role,stamp)
         return {}
     if action=='toggle':
         check(admin and uid!=user)
@@ -136,16 +156,16 @@ def run(db, action, p, token, ip):
     if action in ('state','excel','day_info'):
         month=p.get('month') or stamp[:7]
         check(re.fullmatch(r'\d{4}-(0[1-9]|1[0-2])',month),'Tháng không hợp lệ.')
-        scope,args={'employee':('id=?',(user,)), 'supervisor':('dept=? AND team=?',(me['dept'],me['team'])), 'head':('dept=?',(me['dept'],)), 'admin':('1',())}[role]
+        scope,args={'employee':('id=?',(user,)), 'supervisor':("dept=? AND team=? AND (role='employee' OR id=?)",(me['dept'],me['team'],user)), 'head':('dept=?',(me['dept'],)), 'admin':('1',())}[role]
         if action=='day_info':
-            check(role=='employee')
+            check(role in ('employee','supervisor'))
             d=parse_date(p.get('date',''))
             return dict(code=rotation.at_day(*rotation.load(q,user),d),off=bool(closed(db,d)))
         if action=='excel':
             check(role in ('supervisor','head'))
             team=p.get('team','')
             check(team and (role=='head' or team==me['team']))
-            scope+=" AND team=? AND role='employee'"
+            scope+=" AND team=? AND role IN ('employee','supervisor')"
             args+=(team,)
         people=[dict(x) for x in q(f'SELECT {FIELDS} FROM users WHERE '+scope+' ORDER BY name',args)]
         if action=='excel':
@@ -156,7 +176,7 @@ def run(db, action, p, token, ip):
         shifts=[dict(x) for x in q('SELECT *'+valid+' AND substr(start,1,7)=? ORDER BY num DESC',args+(month,))]
         plan=month_plan(month,holidays)
         roster=rotation.roster(q,people,plan)
-        if role=='employee':
+        if role in ('employee','supervisor'):
             for d,code in zip(plan,roster[user]):
                 if d['minutes']:
                     d['minutes']=rotation.duration(code)
@@ -165,10 +185,12 @@ def run(db, action, p, token, ip):
                         shifts=shifts,plan=plan,codes=rotation.CODES,roster=roster)
         target={'supervisor':'pending','head':'review','employee':'returned'}.get(role)
         alerts=[dict(x) for x in q('SELECT num,uid,start,status'+valid+' AND status=? ORDER BY num DESC',args+(target,))] if target else []
+        if role=='supervisor':
+            alerts += [dict(x) for x in q("SELECT num,uid,start,status"+valid+" AND status='returned' AND uid=? ORDER BY num DESC",args+(user,))]
         return dict(me=dict(me),alerts=alerts,people=people,shifts=shifts,month=month,stamp=stamp,plan=plan,old=old,codes=rotation.CODES,roster=roster)
     num=p.get('num','')
     if action=='submit':
-        check(role=='employee')
+        check(role in ('employee','supervisor'))
         d=parse_date(p.get('date',''))
         check(not closed(db,d),'Đây là ngày nghỉ chung hoặc Chủ nhật. Không cần xin phép.')
         code=rotation.at_day(*rotation.load(q,user),d)
@@ -180,17 +202,19 @@ def run(db, action, p, token, ip):
                 WHERE num=? AND uid=? AND status='returned'""",(start,finish,amount,num,user)).rowcount)
         else:
             num=q("INSERT INTO leaves(uid,start,finish,status,reason,supervisor,head,note,minutes) VALUES(?,?,?,'pending','','','','',?)",(user,start,finish,amount)).lastrowid
+        if role=='supervisor':
+            q("UPDATE leaves SET status='review' WHERE num=?",(num,))
         q('INSERT INTO leave_history VALUES(?,?,?,?,?)',(num,user,stamp,action,json.dumps([start,finish,amount])))
         return {}
     if action in ('approve','reject'):
-        row=q('SELECT s.*,u.dept,u.team FROM leaves s JOIN users u ON u.id=s.uid WHERE num=?',(num,)).fetchone()
+        row=q('SELECT s.*,u.dept,u.team,u.role FROM leaves s JOIN users u ON u.id=s.uid WHERE num=?',(num,)).fetchone()
         check(row and row['uid']!=user and row['dept']==me['dept'])
         check(not closed(db,parse_date(row['start'][:10])),'Ngày này đã được khai báo nghỉ chung.')
-        first=role=='supervisor' and row['team']==me['team'] and row['status']=='pending'
-        check(first or (role=='head' and row['status']=='review'))
+        first=role=='supervisor' and row['role']=='employee' and row['team']==me['team'] and row['status']=='pending'
+        check(first or (role=='head' and row['role']=='supervisor' and row['status']=='review'))
         reason=p.get('reason','').strip() if action=='reject' else ''
         check(action=='approve' or 0<len(reason)<=300,'Cần lý do trả lại từ 1 đến 300 ký tự.')
-        status='returned' if reason else ('review' if first else 'done')
+        status='returned' if reason else 'done'
         col='supervisor' if first else 'head'
         q(f'UPDATE leaves SET status=?,reason=?,{col}=? WHERE num=?',(status,reason,user,num))
         q('INSERT INTO leave_history VALUES(?,?,?,?,?)',(num,user,stamp,action,reason))
@@ -217,7 +241,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         try:
             n=int(self.headers.get('Content-Length',0))
-            check(0<n<8192)
+            check(0<n<(7000000 if self.path=='/import' else 8192),'Tệp quá lớn hoặc yêu cầu không hợp lệ.')
             p=json.loads(self.rfile.read(n))
             check(isinstance(p,dict) and all(isinstance(v,str) for v in p.values()))
             sid=re.search(r'(?:^|; *)sid=([a-f0-9]{64})',self.headers.get('Cookie',''))
@@ -225,11 +249,12 @@ class Handler(BaseHTTPRequestHandler):
                 db.row_factory=sqlite3.Row
                 db.execute('BEGIN IMMEDIATE')
                 data=run(db,self.path[1:],p,sid[1] if sid else '',self.client_address[0])
-            if data.get('report'):
-                blob=export_excel(data)
+            if data.get('report') or data.get('template'):
+                blob=staff_import.template() if data.get('template') else export_excel(data)
+                filename='Mau-NhanSu' if data.get('template') else 'ChamCong-'+data['month']
                 self.send_response(200)
                 self.send_header('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-                self.send_header('Content-Disposition','attachment; filename="ChamCong-'+data['month']+'.xlsx"')
+                self.send_header('Content-Disposition','attachment; filename="'+filename+'.xlsx"')
                 self.send_header('Cache-Control','no-store')
                 self.send_header('Content-Length',str(len(blob)))
                 self.end_headers()
@@ -245,7 +270,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__=='__main__':
     init()
     server=ThreadingHTTPServer(('0.0.0.0' if '--lan' in sys.argv else '127.0.0.1',8765),Handler)
-    print('BNT Works - http://127.0.0.1:8765 - Ctrl+C to stop')
+    print('Chấm công - http://127.0.0.1:8765 - Ctrl+C to stop')
     print('Database:', DB)
     if '--no-browser' not in sys.argv:
         webbrowser.open('http://127.0.0.1:8765')

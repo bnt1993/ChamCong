@@ -27,7 +27,7 @@ def export_excel(data):
             waiting[x['uid']] += 1
     buf = BytesIO()
     wb = xlsxwriter.Workbook(buf, {'in_memory':True,'strings_to_formulas':False,'strings_to_urls':False})
-    wb.set_properties({'title':f'Bảng công {team} • {period}', 'author':'BNT Works'})
+    wb.set_properties({'title':f'Bảng công {team} • {period}', 'author':'Chấm công'})
     navy, teal, grey, white = '#142D4A','#087B70','#526680','#FFFFFF'
 
     def style(bg=white, fg=navy, size=10, bold=False, align='center', **kw):
@@ -60,12 +60,12 @@ def export_excel(data):
         sh.fit_to_pages(1,0)
         sh.repeat_rows(0,4)
         sh.set_margins(.28,.28,.45,.55)
-        sh.set_footer('&LBNT Works    /    '+period+'&RTrang &P / &N')
+        sh.set_footer('&LChấm công    /    '+period+'&RTrang &P / &N')
         sh.set_zoom(85 if wide else 95)
         for i,w in enumerate(widths):
             sh.set_column(i,i,w)
         for i,(v,fmt,height) in enumerate([
-            ('BNT WORKS     /     '+heading+'     •     '+period,title,38),
+            ('CHẤM CÔNG     /     '+heading+'     •     '+period,title,38),
             (people[0]['dept']+'     /     '+team+'      •      '+str(len(people))+' nhân viên',meta,32),
             (info,note,29),
             ('Xuất bởi '+data['me']['name']+'  ('+data['me']['id']+')    ·    '+data['stamp']+'  GMT+7    ·    Giờ dự kiến theo lịch, chưa xác nhận có mặt.',note,26)]):
@@ -77,7 +77,7 @@ def export_excel(data):
         return sh
 
     summary = sheet('Tổng hợp','TỔNG HỢP CHẤM CÔNG',[16,31,14,14,14,14,14,14,16,16,15],
-                    'Bốn cột ca tính theo số ngày phân công, gồm cả ngày nghỉ phép. Giờ dự kiến chỉ trừ phép được Head of duyệt.')
+                    'Bốn cột ca tính theo số ngày phân công, gồm cả ngày nghỉ phép. Giờ dự kiến chỉ trừ phép đã duyệt.')
     summary.write_row(4,0,['Mã NV','Họ và tên','Ca 1','Ca 2','HC1','HC2','Ngày lịch','Giờ chuẩn','Giờ phép','Giờ dự kiến','Đơn chờ'],header)
     grids = []
     for name,heading,info in [
