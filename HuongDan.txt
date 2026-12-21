@@ -1,0 +1,19 @@
+BNT WORKS | CHẤM CÔNG • V3 • Bản thử nghiệm
+
+1. Giải nén vào thư mục riêng có quyền ghi trên máy Windows có Python 3.11 trở lên. Không cần cài thư viện khác. Mở MoApp.bat. Nếu trình duyệt chưa mở, vào http://127.0.0.1:8765 trên máy đó.
+2. Tự đặt mật khẩu ADMIN tối thiểu 10 ký tự. Đăng nhập bằng mã ADMIN, mở Tài khoản. Tạo từng tài khoản với mật khẩu riêng. Mã dùng chữ Latin không dấu, số, gạch ngang hoặc gạch dưới. Người dùng có thể tự đổi mật khẩu sau khi đăng nhập.
+3. Ví dụ tạo NV01 và GS01 lần lượt là Nhân viên và Supervisor, cùng bộ phận Kho và nhóm A. Tạo TP01 là Head of, bộ phận Kho, nhóm Quản lý. Nhập tên bộ phận và nhóm nhất quán, kể cả chữ hoa, dấu và khoảng trắng. Mọi Supervisor cùng nhóm và bộ phận đều có quyền duyệt bước đầu. Mọi Head of cùng bộ phận đều có quyền duyệt cuối.
+4. Lịch dự kiến mặc định từ Thứ Hai đến Thứ Bảy, 08:00–17:00, nghỉ trưa 12:00–13:00. Nhân viên không cần nhập giờ làm. Chọn ngày trên lịch hoặc Xin nghỉ phép. Chọn cả ngày, sáng, chiều hoặc chỉnh hai mốc giờ rồi gửi. Có thể xin nghỉ trước. Mỗi đơn cho một ngày. Các khoảng nghỉ không được trùng nhau.
+5. Supervisor chọn Duyệt phép theo nhóm. Sau bước này Head of duyệt cuối theo bộ phận. Đơn trả lại cần sửa và gửi lại từ đầu. Thông báo trong app kiểm tra mỗi 20 giây khi đang mở.
+6. Admin vào Nghỉ công ty, chọn ngày đầu và tùy chọn ngày cuối, có thể đặt tên. Lưu sẽ áp dụng cho tất cả và thay tên ngày trùng. Chọn Gỡ từng ngày để bỏ. Nghỉ công ty được ưu tiên, các đơn trùng ngày tạm ẩn và không tính phép cho đến khi gỡ ngày nghỉ. Chủ nhật luôn được nghỉ.
+7. Bảng công tính theo lịch của cả tháng, trừ phép đã duyệt cuối. P là giờ phép, CN là Chủ nhật, CT là ngày nghỉ chung. Lịch này giả định nhân viên làm đủ tháng, chưa xét ngày vào hoặc nghỉ việc. Đây là giờ dự kiến, chưa tính lương hoặc số dư phép năm.
+
+NÂNG CẤP
+Dừng bản cũ. Sao lưu chamcong.db và chép một bản vào thư mục V3 trước lần mở đầu tiên. Không chạy song song hai phiên bản. Ca đã nhập ở V2 được giữ riêng, có thể xem tại Ca cũ V2 khi chọn đúng tháng. Ca cũ không chuyển thành phép và không cộng vào giờ dự kiến.
+
+DÙNG THỬ TRÊN NHIỀU MÁY
+Sau khi thiết lập ADMIN, dừng ứng dụng bằng Ctrl+C. Chạy MoMangNoiBo.bat trên duy nhất máy giữ dữ liệu. Giữ cửa sổ chạy. Dùng ipconfig xem địa chỉ IPv4 của máy này. Trên các máy cùng mạng mở địa chỉ dạng http://192.168.1.10:8765 với IP thực của máy chủ. Cần mạng cho phép TCP 8765. Không chia sẻ thư mục chứa dữ liệu. Không chạy ứng dụng riêng trên từng máy vì sẽ tạo các bảng công độc lập.
+Chế độ LAN dùng HTTP chưa mã hóa, chỉ thử với dữ liệu giả trong mạng thử nghiệm cô lập. Không mở ra Internet. Cần cấu hình HTTPS và máy chủ triển khai phù hợp trước khi dùng dữ liệu thật.
+Dữ liệu nằm trong chamcong.db cạnh app.py. Dừng ứng dụng trước khi sao lưu tệp. Giữ kín cả bản sao. Để chạy kiểm thử trên dữ liệu tạm, dùng python test_app.py.
+
+
