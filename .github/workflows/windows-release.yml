@@ -49,7 +49,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      TAG: v5.0.0
+      TAG: v6.0.0
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -61,6 +61,9 @@ jobs:
           cat > notes.md <<'EOF'
           **Windows 64-bit** · Tải ChamCong.exe và chạy từ thư mục có quyền ghi. Không cần cài Python hoặc Excel. Bản chưa ký số.
 
+          - Tự đổi C1 và C2 vào mỗi Thứ Hai. HC1, HC2 cố định. Lịch cũ được giữ đến khi đặt lại ca.
+          - Cho phép sửa, xóa và khôi phục tài khoản. Mật khẩu từ 6 ký tự.
+          - 8 loại phép, lọc đơn và xuất Excel có trang in A4.
           - Gợi ý ngày lễ Việt Nam cho Admin, lịch theo ca và giao diện co giãn theo màn hình.
           - Tạo tài khoản và chu kỳ ca từ Excel. Bảng công dạng lịch có màu theo trạng thái.
           - Supervisor duyệt đơn nhân viên. Head of duyệt đơn Supervisor. Đơn nhân viên đã được Supervisor duyệt ở V4 sẽ hoàn tất khi nâng cấp.
@@ -68,7 +71,7 @@ jobs:
           - Khi nâng cấp, dừng ứng dụng cũ và sao lưu chamcong.db. Đặt EXE cạnh tệp dữ liệu trước khi mở. Giữ cửa sổ ứng dụng mở khi sử dụng.
           - Mặc định chạy cục bộ tại http://127.0.0.1:8765. Chế độ LAN dùng HTTP, chỉ dùng dữ liệu mẫu trong mạng thử nghiệm cô lập.
           EOF
-          gh release create "$TAG" ChamCong.exe SHA256SUMS.txt --target "$GITHUB_SHA" --title "Chấm công V5.0.0 | Windows x64" --notes-file notes.md
+          gh release create "$TAG" ChamCong.exe SHA256SUMS.txt --target "$GITHUB_SHA" --title "Chấm công V6.0.0 | Windows x64" --notes-file notes.md
       - name: Verify release and download checksum
         run: |
           set -eu

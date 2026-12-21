@@ -144,20 +144,21 @@ def export_excel(data):
     holidays=[d['date'][8:]+'/'+d['date'][5:7]+' · '+d['holiday'] for d in plan if d['holiday']]
     for i,v in enumerate(holidays):
         grids[1].merge_range(r+1+i,0,r+1+i,len(plan)+2,v,note)
-    detail=sheet('Nghỉ phép','CHI TIẾT NGHỈ PHÉP',[15,30,17,11,11,11,12,24,19,17],
+    from leave_forms import KINDS,LEGACY
+    detail=sheet('Nghỉ phép','CHI TIẾT NGHỈ PHÉP',[15,30,17,11,11,11,12,24,19,17,30],
                  'Tính trọn khung ca, kể cả giờ nghỉ giữa ca. Đơn V3 giữ nguyên số giờ đã ghi. Đơn chờ duyệt và đơn trả lại không giảm giờ dự kiến.')
-    detail.write_row(4,0,['Mã NV','Họ và tên','Ngày','Ca','Từ','Đến','Giờ phép','Trạng thái','Supervisor','Head of'],header)
+    detail.write_row(4,0,['Mã NV','Họ và tên','Ngày','Ca','Từ','Đến','Giờ phép','Trạng thái','Supervisor','Head of','Loại phép'],header)
     for i,x in enumerate(sorted(data['shifts'],key=lambda x:(x['start'],x['uid'])),5):
         uid=x['uid']
         day=x['start'][:10]
         detail.set_row(i,32)
         detail.write_row(i,0,[uid,names[uid],'/'.join(reversed(day.split('-'))),roster[uid][int(day[8:])-1],
-                     x['start'][11:16],x['finish'][11:16],x['minutes']/60,STATUS[x['status']],x['supervisor'],x['head']],body[i%2])
+                     x['start'][11:16],x['finish'][11:16],x['minutes']/60,STATUS[x['status']],x['supervisor'],x['head'],KINDS.get(x['kind'],LEGACY)],body[i%2])
         detail.write_number(i,6,x['minutes']/60,nums[i%2])
         detail.write(i,1,names[uid],left[i%2])
     if data['shifts']:
-        detail.autofilter(4,0,len(data['shifts'])+4,9)
+        detail.autofilter(4,0,len(data['shifts'])+4,10)
     else:
-        detail.merge_range(5,0,5,9,'Không phát sinh đơn nghỉ phép trong tháng.',note)
+        detail.merge_range(5,0,5,10,'Không phát sinh đơn nghỉ phép trong tháng.',note)
     wb.close()
     return buf.getvalue()

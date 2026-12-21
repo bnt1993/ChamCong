@@ -68,11 +68,23 @@ def verify(src):
             staff=Path(tmp)/'staff.xlsx'
             template.value.save_as(staff)
             workbook=load_workbook(staff)
-            workbook.active.append(['NV02','Test','Kho','A','Nhân viên',password,'2025-01-06','C1','C2'])
+            workbook.active.append(['NV02','Test','Kho','A','Nhân viên',password,'2025-01-06','C1'])
             workbook.save(staff)
             page.set_input_files('#staff',staff)
             page.click('[data-do=upload]')
             page.locator('tbody').get_by_text('NV02',exact=False).first.wait_for()
+            page.click('[data-do=editUser][data-id=NV02]')
+            page.fill('#editing [name=name]','Test updated')
+            page.select_option('#editing [name=current]','C2')
+            page.fill('#editing [name=pw]','Abc123')
+            assert page.locator('#editing .pwcheck .met').count()>=2
+            page.click('#editing form button')
+            page.get_by_text('Test updated',exact=False).first.wait_for()
+            page.once('dialog',lambda dlg:dlg.accept())
+            page.click('[data-do=delete_user][data-id=NV02]')
+            page.click('[data-do=restore_user][data-id=NV02]')
+            page.wait_for_selector('[data-do=editUser][data-id=NV02]')
+            print('PASS account edit, password checklist, deletion and restore')
             page.click('aside [data-nav=schedule]')
             page.wait_for_selector('input[value=override]',state='attached')
             assert not page.locator('input[value=cycle]').count()
@@ -94,6 +106,7 @@ def verify(src):
             assert page.locator('.days button.rest').count()>=4
             page.click('aside [data-nav=mine]')
             page.wait_for_selector('#period')
+            page.select_option('#shift select[name=kind]','AL')
             page.fill('#shift input[name=date]','2026-12-21')
             page.click('#shift [data-do=full]')
             page.click('#shift button:not([type])')
@@ -109,6 +122,16 @@ def verify(src):
             book=load_workbook(sample,data_only=True)
             assert len(book.sheetnames)==4 and {book.worksheets[0][f'A{i}'].value for i in range(6,9)}=={'GS01','NV01','NV02'}
             book.close()
+            page.select_option('[data-filter=kind]','AL')
+            with page.expect_download() as forms:
+                page.click('[data-do=forms]')
+            path=Path(tmp)/'forms.xlsx'
+            forms.value.save_as(path)
+            report=load_workbook(path)
+            assert report.worksheets[0]['B5'].value=='GS01'
+            assert 'Nghỉ phép năm' in report.worksheets[0]['J5'].value
+            report.close()
+            print('PASS filtered leave register and forms')
             for width,height in [(375,812),(430,932),(768,1024),(1024,768),(1440,1000)]:
                 page.set_viewport_size(dict(width=width,height=height))
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1'), width

@@ -4,8 +4,9 @@ import datetime
 import io
 import zipfile
 
-HEADINGS = ['Mã nhân viên','Họ và tên','Bộ phận','Nhóm','Vai trò','Mật khẩu',
+OLD_HEADINGS = ['Mã nhân viên','Họ và tên','Bộ phận','Nhóm','Vai trò','Mật khẩu',
             'Ngày bắt đầu','Tuần 1','Tuần 2','Tuần 3','Tuần 4']
+HEADINGS = OLD_HEADINGS[:7]+["Ca hiện tại"]
 ROLES = {'nhân viên':'employee','employee':'employee','supervisor':'supervisor','sup':'supervisor',
          'head of':'head','head':'head'}
 
@@ -21,10 +22,10 @@ def template():
     sh.write_row(0,0,HEADINGS,hd)
     sh.set_row(0,29)
     sh.freeze_panes(1,2)
-    for i,w in enumerate([20,29,22,20,19,24,21,13,13,13,13]):
+    for i,w in enumerate([20,29,22,20,19,24,21,18]):
         sh.set_column(i,i,w,dt if i==6 else text)
     sh.data_validation('E2:E501',{'validate':'list','source':['Nhân viên','Supervisor','Head of']})
-    sh.data_validation('H2:K501',{'validate':'list','source':['C1','C2','HC1','HC2']})
+    sh.data_validation('H2:H501',{'validate':'list','source':['C1','C2','HC1','HC2']})
     info=book.add_worksheet('Hướng dẫn')
     info.set_column('A:A',113)
     info.write('A1','CHẤM CÔNG   /   NHẬP TÀI KHOẢN',hd)
@@ -32,11 +33,11 @@ def template():
     for i,s in enumerate([
         'Điền vào trang Nhân sự, giữ nguyên tiêu đề. Mỗi dòng tạo một tài khoản mới. Tối đa 500 tài khoản.',
         'Mã gồm chữ không dấu, số, gạch ngang hoặc gạch dưới. Nhập dạng văn bản để giữ số 0 đầu mã.',
-        'Mật khẩu riêng 10–128 ký tự. Giữ kín và xóa bản chứa mật khẩu sau khi bàn giao tài khoản.',
+        'Mật khẩu riêng 6–128 ký tự. Giữ kín và xóa bản chứa mật khẩu sau khi bàn giao tài khoản.',
         'Nhập cùng tên nhóm và bộ phận cho người cùng nhóm. Head of quản lý theo bộ phận.',
         'Ngày bắt đầu theo dd/mm/yyyy. Chu kỳ tính từ Thứ Hai của tuần đó. Bỏ trống ngày để dùng tuần hiện tại.',
         'C1 06:00–14:30, C2 14:30–23:00, HC1 08:00–17:30, HC2 08:00–16:30.',
-        'Điền 1–4 tuần liền nhau. Ví dụ C1, C2 rồi để trống hai tuần còn lại. Không điền ca sẽ dùng HC1.',
+        'Chỉ chọn ca hiện tại. C1 và C2 tự đổi mỗi Thứ Hai. HC1 và HC2 cố định. Để trống mặc định HC1.',
         'Head of không cần khai ca. Nếu có lỗi, cả tệp sẽ chưa được nhập.'],1):
         info.write(i,0,s)
         info.set_row(i,24)
@@ -59,12 +60,12 @@ def read_staff(payload):
             sh=wb.worksheets[0]
             if (sh.max_row or 0)>501: raise ValueError
             sh.reset_dimensions()
-            rows=list(sh.iter_rows(max_row=502,max_col=len(HEADINGS),values_only=True))
+            rows=list(sh.iter_rows(max_row=502,max_col=len(OLD_HEADINGS),values_only=True))
         finally:
             wb.close()
     except Exception:
         raise ValueError('Không đọc được tệp. Dùng mẫu .xlsx và bỏ bảo vệ bằng mật khẩu.')
-    if not rows or list(rows[0])!=HEADINGS:
+    if not rows or list(rows[0]) not in (OLD_HEADINGS,HEADINGS+[None]*3):
         raise ValueError('Sai tiêu đề. Vui lòng dùng mẫu Excel trong Tài khoản.')
     if len(rows)>501:
         raise ValueError('Tối đa 500 dòng dữ liệu mỗi lần.')
@@ -81,9 +82,12 @@ def read_staff(payload):
                 since=datetime.datetime.strptime(since,'%d/%m/%Y').date().isoformat()
             except ValueError:
                 raise ValueError(f'Dòng {n} có ngày không hợp lệ.')
-        seq=','.join(c.upper() for c in codes).rstrip(',')
+        legacy=list(rows[0])==OLD_HEADINGS
+        seq=','.join(c.upper() for c in codes).rstrip(',') if legacy else ''
+        if not legacy and any(codes[1:]):
+            raise ValueError(f'Dòng {n} chỉ cần một ca hiện tại.')
         results.append((n,dict(id=uid,name=name,dept=dept,team=team,role=ROLES.get(r.lower(),''),
-                               pw=pw,date=since,seq=seq)))
+                               pw=pw,date=since,seq=seq,current='' if legacy else codes[0].upper())))
     if not results:
         raise ValueError('Tệp chưa có nhân viên.')
     return results

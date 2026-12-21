@@ -41,7 +41,9 @@ def change(db,p,user,role,stamp):
     kind=p.get('kind')
     if kind=='cycle' and role=='admin':
         start=monday(start)
-        seq=p.get('seq','').split(',')
+        current=p.get('current')
+        seq=({'C1':['C1','C2'],'C2':['C2','C1']}.get(current,[current])
+             if current else p.get('seq','').split(','))
         if not (1<=len(seq)<=4 and all(k in CODES for k in seq)):
             raise ValueError('Chọn từ 1 đến 4 tuần trong chu kỳ.')
         q('INSERT OR REPLACE INTO rotations VALUES(?,?,?)',(uid,start.isoformat(),','.join(seq)))
@@ -67,7 +69,7 @@ def change(db,p,user,role,stamp):
         if at_day(*old,day)!=at_day(*new,day):
             raise ValueError('Đã có đơn phép vào '+day.strftime('%d/%m/%Y')+'. Hãy giữ ca cũ cho ngày đó hoặc chọn khoảng khác.')
     q('INSERT INTO leave_history VALUES(?,?,?,?,?)',(None,user['id'],stamp,'schedule',
-          json.dumps({k:p.get(k) for k in ('id','kind','seq','date','until','code')})))
+          json.dumps({k:p.get(k) for k in ('id','kind','seq','current','date','until','code')})))
 
 def roster(q,people,plan):
     result={}

@@ -1,7 +1,7 @@
-CHẤM CÔNG • V5 • Bản thử nghiệm
+CHẤM CÔNG • V6 • Bản thử nghiệm
 
 1. Giải nén vào thư mục riêng có quyền ghi trên máy Windows có Python 3.11 trở lên. Lần đầu cần Internet để cài thư viện Excel trên máy chủ. Mở MoApp.bat. Nếu trình duyệt chưa mở, vào http://127.0.0.1:8765 trên máy đó.
-2. Tự đặt mật khẩu ADMIN tối thiểu 10 ký tự. Đăng nhập bằng mã ADMIN, mở Tài khoản. Tạo từng tài khoản với mật khẩu riêng. Mã dùng chữ Latin không dấu, số, gạch ngang hoặc gạch dưới. Người dùng có thể tự đổi mật khẩu sau khi đăng nhập.
+2. Tự đặt mật khẩu ADMIN tối thiểu 6 ký tự. Đăng nhập bằng mã ADMIN, mở Tài khoản. Tạo từng tài khoản với mật khẩu riêng. Mã dùng chữ Latin không dấu, số, gạch ngang hoặc gạch dưới. Người dùng có thể tự đổi mật khẩu sau khi đăng nhập.
 3. Ví dụ tạo NV01 và GS01 lần lượt là Nhân viên và Supervisor, cùng bộ phận Kho và nhóm A. Tạo TP01 là Head of, bộ phận Kho, nhóm Quản lý. Nhập tên bộ phận và nhóm nhất quán, kể cả chữ hoa, dấu và khoảng trắng. Mọi Supervisor cùng nhóm và bộ phận đều có quyền duyệt bước đầu. Mọi Head of cùng bộ phận đều có quyền duyệt cuối.
 4. Lịch dự kiến mặc định từ Thứ Hai đến Thứ Bảy, theo ca do Admin thiết lập, không trừ nghỉ giữa ca. Nhân viên không cần nhập giờ làm. Chọn ngày trên lịch hoặc Xin nghỉ phép. Chọn cả ca, nửa đầu, nửa sau hoặc chỉnh hai mốc giờ rồi gửi. Có thể xin nghỉ trước. Mỗi đơn cho một ngày. Các khoảng nghỉ không được trùng nhau.
 5. Supervisor duyệt nhân viên trong nhóm. Đơn của Supervisor gửi qua Công của tôi để Head of duyệt. Đơn trả lại cần sửa và gửi lại từ đầu. Thông báo trong app kiểm tra mỗi 20 giây khi đang mở.
@@ -9,7 +9,7 @@ CHẤM CÔNG • V5 • Bản thử nghiệm
 7. Bảng công tính theo lịch của cả tháng, trừ phép đã duyệt cuối. P là giờ phép, CN là Chủ nhật, CT là ngày nghỉ chung. Lịch này giả định nhân viên làm đủ tháng, chưa xét ngày vào hoặc nghỉ việc. Đây là giờ dự kiến, chưa tính lương hoặc số dư phép năm.
 
 NÂNG CẤP
-Dừng bản cũ. Sao lưu chamcong.db và chép một bản vào thư mục V5 trước lần mở đầu tiên. Không chạy song song hai phiên bản. Ca đã nhập ở V2 được giữ riêng, có thể xem tại Ca cũ V2 khi chọn đúng tháng. Ca cũ không chuyển thành phép và không cộng vào giờ dự kiến.
+Dừng bản cũ. Sao lưu chamcong.db và chép một bản vào thư mục V6 trước lần mở đầu tiên. Không chạy song song hai phiên bản. Ca đã nhập ở V2 được giữ riêng, có thể xem tại Ca cũ V2 khi chọn đúng tháng. Ca cũ không chuyển thành phép và không cộng vào giờ dự kiến.
 
 DÙNG THỬ TRÊN NHIỀU MÁY
 Sau khi thiết lập ADMIN, dừng ứng dụng bằng Ctrl+C. Chạy MoMangNoiBo.bat trên duy nhất máy giữ dữ liệu. Giữ cửa sổ chạy. Dùng ipconfig xem địa chỉ IPv4 của máy này. Trên các máy cùng mạng mở địa chỉ dạng http://192.168.1.10:8765 với IP thực của máy chủ. Cần mạng cho phép TCP 8765. Không chia sẻ thư mục chứa dữ liệu. Không chạy ứng dụng riêng trên từng máy vì sẽ tạo các bảng công độc lập.
@@ -18,7 +18,9 @@ Dữ liệu nằm trong chamcong.db cạnh app.py. Dừng ứng dụng trước 
 
 
 
-V5 • PHÂN CA VÀ XUẤT EXCEL
-Admin mở Tài khoản, thiết lập chu kỳ từng nhân viên theo hướng dẫn README.md. Chưa thiết lập thì dùng HC1. Ca đổi vào Thứ Hai, tuần có ngày nghỉ vẫn tính trong chu kỳ. Supervisor đổi tạm theo ngày cho nhân viên nhóm mình.
+V6 • PHÂN CA VÀ XUẤT EXCEL
+Admin mở Tài khoản, chọn ca hiện tại. C1 và C2 tự đổi mỗi tuần. HC1 và HC2 cố định. Chưa thiết lập thì dùng HC1. Ca đổi vào Thứ Hai, tuần có ngày nghỉ vẫn tính trong chu kỳ. Supervisor đổi tạm theo ngày cho nhân viên nhóm mình.
 C1 06:00–14:30, C2 14:30–23:00, HC1 08:00–17:30, HC2 08:00–16:30. Các đơn V3 đã lưu giữ nguyên thời lượng.
 Supervisor và Head of vào Bảng công, chọn tháng và nhóm rồi bấm Xuất Excel. Mỗi lần tải một nhóm. CT là nghỉ công ty, CN là Chủ nhật. Giờ hiển thị dạng thập phân, ví dụ 8,5 là 8 giờ 30 phút.
+
+Bảng công → Lọc bảng công và đơn phép → Xuất đơn theo bộ lọc. Bấm Đặt lại để xuất tất cả trong tháng theo phạm vi quyền. Đơn cũ chưa có loại được đánh dấu Chưa phân loại.
