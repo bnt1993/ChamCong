@@ -150,7 +150,7 @@ class Test(unittest.TestCase):
     data=call('gs','state',month='2026-12')
     self.assertEqual(data['roster']['001'][27],'C2')
     self.assertEqual(data['roster']['GS3'][20],'HC2')
-    with app.sqlite3.connect(app.DB) as db:
+    with app.closing(app.sqlite3.connect(app.DB)) as db, db:
         db.execute("UPDATE leaves SET status='review' WHERE num=1")
     app.init()
     self.assertEqual(call('e','state',month='2025-01')['shifts'][0]['status'],'done')

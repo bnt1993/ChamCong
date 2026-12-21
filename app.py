@@ -50,6 +50,15 @@ def leave_period(d,p,code):
     amount=hi-lo
     return (d.isoformat()+a.strftime(' %H:%M:00'),d.isoformat()+b.strftime(' %H:%M:00'),amount)
 
+def holiday_options(month):
+    from holidays.countries.vietnam import Vietnam
+    year=int(month[:4])
+    if not 2000<=year<=2099:
+        return []
+    days=Vietnam(years=year,observed=False,language='vi')
+    return [{'date':key.isoformat(),'label':label} for key,label in sorted(days.items())
+            if key.isoformat().startswith(month)]
+
 def init():
     with closing(sqlite3.connect(DB)) as db:
         db.executescript("""
@@ -106,6 +115,14 @@ def run(db, action, p, token, ip):
         q('UPDATE users SET pw=? WHERE id=?',(password(pw),user))
         q('DELETE FROM sessions WHERE uid=?',(user,))
         return {'cookie':''}
+    if action=='suggest':
+        check(admin)
+        month=p.get('month','')
+        check(re.fullmatch(r'\d{4}-(0[1-9]|1[0-2])',month),'Tháng không hợp lệ.')
+        try:
+            return {'days':holiday_options(month)}
+        except (ImportError,RuntimeError,NotImplementedError):
+            raise ValueError('Chưa có dữ liệu gợi ý. Vẫn có thể nhập ngày nghỉ thủ công.')
     if action=='template':
         check(admin)
         return {'template':True}
@@ -232,7 +249,9 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
     def do_GET(self):
-        if self.path=='/':
+        if self.path=='/licenses':
+            self.send((ROOT/'THIRD_PARTY.txt').read_bytes(),'text/plain')
+        elif self.path=='/':
             self.send((ROOT/'index.html').read_bytes(),'text/html')
         else:
             self.send_error(404)

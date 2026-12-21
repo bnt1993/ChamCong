@@ -52,7 +52,11 @@ def verify(src):
             page.fill('[name=id]','ADMIN')
             page.fill('[name=pw]',password)
             page.click('form[data-action=login] button')
-            page.click('#dash [data-nav=users]')
+            page.click('aside [data-nav=holiday]')
+            page.wait_for_selector('#suggestions')
+            page.locator('#month').evaluate("(el)=>{el.value='2026-01';el.dispatchEvent(new Event('change',{bubbles:true}))}")
+            page.wait_for_selector('[data-do=hint][data-date="2026-01-01"]')
+            page.click('aside [data-nav=users]')
             for uid,role in [('NV01','employee'),('GS01','supervisor')]:
                 for k,v in dict(id=uid,name=uid,dept='Kho',team='A',pw=password).items():
                     page.fill('form[data-action=create] [name='+k+']',v)
@@ -83,7 +87,8 @@ def verify(src):
             page.fill('[name=id]','GS01')
             page.fill('[name=pw]',password)
             page.click('form[data-action=login] button')
-            page.click('#dash [data-nav=matrix]')
+            page.click('aside [data-nav=matrix]')
+            page.wait_for_selector('.monthly')
             assert not page.locator('[data-nav=calendar]').count()
             assert page.locator('.days button.workday').count()>20
             assert page.locator('.days button.rest').count()>=4
@@ -104,6 +109,11 @@ def verify(src):
             book=load_workbook(sample,data_only=True)
             assert len(book.sheetnames)==4 and {book.worksheets[0][f'A{i}'].value for i in range(6,9)}=={'GS01','NV01','NV02'}
             book.close()
+            for width,height in [(375,812),(430,932),(768,1024),(1024,768),(1440,1000)]:
+                page.set_viewport_size(dict(width=width,height=height))
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1'), width
+                assert page.locator('.days button').first.bounding_box()['height']>=44
+                print('PASS responsive calendar',width,height)
             assert not errors, errors
             print('PASS restart, supervisor login, Excel download and contents')
             chrome.close()

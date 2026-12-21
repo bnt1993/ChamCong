@@ -29,10 +29,10 @@ jobs:
           python -m pip install -r requirements.txt openpyxl playwright
           python -m venv .venv
           .\.venv\Scripts\python.exe -m pip install -r requirements.txt "pyinstaller>=6.12,<7"
-      - name: Test roles, rotations, holidays and Excel
+      - name: Test roles, Excel import, rotations and leave routing
         run: python -m unittest -v test_app
       - name: Package standalone Windows executable
-        run: .\.venv\Scripts\python.exe -m PyInstaller --clean --noconfirm --onefile --console --noupx --name ChamCong --add-data "index.html:." --hidden-import xlsxwriter app.py
+        run: .\.venv\Scripts\python.exe -m PyInstaller --clean --noconfirm --onefile --console --noupx --name ChamCong --add-data "index.html:." --hidden-import xlsxwriter --collect-data holidays --copy-metadata holidays --add-data "THIRD_PARTY.txt:." app.py
       - name: Test packaged EXE in Edge, restart and download Excel
         run: python smoke_windows.py dist/ChamCong.exe
       - uses: actions/upload-artifact@v4
@@ -61,6 +61,7 @@ jobs:
           cat > notes.md <<'EOF'
           **Windows 64-bit** · Tải ChamCong.exe và chạy từ thư mục có quyền ghi. Không cần cài Python hoặc Excel. Bản chưa ký số.
 
+          - Gợi ý ngày lễ Việt Nam cho Admin, lịch theo ca và giao diện co giãn theo màn hình.
           - Tạo tài khoản và chu kỳ ca từ Excel. Bảng công dạng lịch có màu theo trạng thái.
           - Supervisor duyệt đơn nhân viên. Head of duyệt đơn Supervisor. Đơn nhân viên đã được Supervisor duyệt ở V4 sẽ hoàn tất khi nâng cấp.
           - Xuất Excel theo nhóm với bốn trang tính.
