@@ -1,0 +1,141 @@
+{% extends 'base.html' %}
+{% set nav = {'home':'Tổng quan', 'list':'Đơn nghỉ phép', 'review':'Phê duyệt', 'calendar':'Lịch nghỉ', 'team':'Nhân sự & ca'} %}
+{% set manager = u.role != EMP %}
+{% set head = u.role == HOD %}
+{% macro url(p) %}{{ url_for('dashboard',page=p,month=month) }}{% endmacro %}
+{% macro form(action) %}{{ token() }}<input type="hidden" name="page" value="{{ page }}">{% endmacro %}
+{% macro action(name) %}{{ url_for('change',action=name,month=month) }}{% endmacro %}
+{% macro modal(id,title) %}
+<dialog id="{{ id }}"><div class="row"><h2>{{ title }}</h2><button type="button" class="plain" data-close aria-label="Đóng">{{ icon('close') }}</button></div>{{ caller() }}</dialog>
+{% endmacro %}
+{% macro monthbar() %}
+<div class="monthbar">
+<a aria-label="Tháng trước" href="/?page={{ page }}&month={{ prev }}">{{ icon('prev') }}</a>
+<form method="get"><input type="hidden" name="page" value="{{ page }}"><input type="month" name="month" min="2000-01" max="2100-12" value="{{ month }}" aria-label="Tháng"></form>
+<a aria-label="Tháng sau" href="/?page={{ page }}&month={{ nxt }}">{{ icon('next') }}</a>
+</div>
+{% endmacro %}
+{% macro item(r, compact=False) %}
+<button type="button" class="request {{ 'compact' if compact }}" data-open="r{{ r.id }}" data-state="{{ r.state }}" data-shift="{{ r.shift }}" data-search="{{ r.name }} {{ r.code }} {{ r.team }} {{ types[r.kind] }}">
+{% if manager %}{{ avatar(r.name) }}{% endif %}
+<span class="grow"><b>{{ r.name if manager else types[r.kind] }}</b><small>{{ r.kind }} · {{ types[r.kind] if manager else 'Đơn #' ~ r.id }} · Ca {{ shifts[r.shift] }}{% if not compact %} · {{ r.team }}{% endif %}</small></span>
+<span class="range">{{ r.start_date[8:] }}/{{ r.start_date[5:7] }}{% if r.start_date!=r.end_date %} – {{ r.end_date[8:] }}/{{ r.end_date[5:7] }}{% endif %}<small>{{ r.days|length }} ngày</small></span>
+{% if r.busy %}<span class="danger" title="Vượt ngưỡng">{{ icon('warn') }}</span>{% endif %}
+{% if not compact %}<span class="badge {{ r.state }}">{{ states[r.state] }}</span>{% endif %}{{ icon('next') }}
+</button>
+{% endmacro %}
+{% macro calendar_box() %}
+<section class="panel cal">
+<div class="row"><h2>Tháng {{ m.month }}, {{ m.year }}</h2>{% if page=='home' %}<a href="{{ url('calendar') }}">Mở lịch {{ icon('next') }}</a>{% else %}<a href="/?page=calendar">Hôm nay</a>{% endif %}</div>
+<div class="grid">
+{% for name in ['T2','T3','T4','T5','T6','T7','CN'] %}<b>{{ name }}</b>{% endfor %}
+{% for week in weeks %}{% for d in week %}
+{% set key=d.isoformat() %}{% set group=by_day[key] %}{% set ok=group|selectattr('state','eq','approved')|list|length %}
+<button class="cell {{ 'other' if d.month!=m.month }} {{ 'off' if d.weekday()==6 or key in holidays }} {{ 'today' if d==today }}" {% if d.month==m.month and (group or (d.weekday()!=6 and key not in holidays)) %}data-open="d{{ key }}"{% else %}disabled{% endif %}>
+<span>{{ d.day }}</span><div>{% if ok %}<i>{{ ok }}</i>{% endif %}{% if group|length>ok %}<i class="wait">{{ group|length-ok }}</i>{% endif %}</div>
+</button>
+{% endfor %}{% endfor %}
+</div>
+<div class="legend"><span>Đã duyệt</span><span>Đang chờ</span><span>Ngày nghỉ</span></div>
+</section>
+{% for d, group in by_day.items() if d.startswith(month) and (group or d not in holidays) %}
+{% call modal('d' ~ d,'Ngày ' ~ d|vn) %}
+<p>Đăng ký nghỉ trong bộ phận / giới hạn theo ca</p>
+<div class="limits">{% for s in shifts if manager or s==u.shift %}<div><small>Ca {{ shifts[s] }}</small><b class="{{ 'danger' if loads[d,s]>limit[s] }}">{{ loads[d,s] }}/{{ limit[s] }}</b></div>{% endfor %}</div>
+<p>{{ 'Đơn trong bộ phận' if head else 'Đơn trong nhóm' if manager else 'Đơn của bạn' }}</p>
+{% for r in group %}{{ item(r) }}{% else %}<p>Chưa có đơn.</p>{% endfor %}
+{% if not head %}<button class="primary" data-open="new" data-date="{{ d }}">{{ icon('plus') }} Tạo đơn ngày này</button>{% endif %}{% endcall %}
+{% endfor %}
+{% endmacro %}
+{% macro user_fields(person=None) %}
+<div class="two">
+<label>Họ và tên<input required name="name" maxlength="80" value="{{ person.name if person else '' }}"></label>
+{% if not person %}<label>Mã nhân viên<input required name="code" maxlength="32"></label>
+<label>Vai trò<select name="role"><option>Employee</option><option>Supervisor</option></select></label>{% else %}
+<input type="hidden" name="uid" value="{{ person.id }}"><label class="toggle"><input type="checkbox" name="active" {{ 'checked' if person.active }}> Đang hoạt động</label>{% endif %}
+<label>Nhóm<input required name="team" maxlength="60" list="teams" value="{{ person.team if person else '' }}"></label>
+<label>Ca<select name="shift">{% for s in shifts %}<option value="{{ s }}" {{ 'selected' if person and s==person.shift }}>Ca {{ shifts[s] }}</option>{% endfor %}</select></label>
+</div>
+<label>Email nhận thông báo (tùy chọn)<input name="email" type="email" value="{{ person.email if person else '' }}"></label>
+<label>{{ 'Đặt lại mật khẩu (để trống để giữ nguyên)' if person else 'Mật khẩu' }}<input type="password" name="password" minlength="10" maxlength="128" placeholder="Tối thiểu 10 ký tự" autocomplete="new-password" {{ 'required' if not person }}></label>
+<button class="primary">Lưu tài khoản</button>
+{% endmacro %}
+{% block body %}
+<aside>{{ brand() }}<div class="kicker">NGHỈ PHÉP</div>
+<nav>{% for p,label in nav.items() if (p!='review' or manager) and (p!='team' or head) %}
+<a class="{{ 'active' if p==page }}" href="{{ url(p) }}">{{ icon(p) }}<span>{{ label }}</span>{% if p=='review' and queue %}<em>{{ queue|length }}</em>{% endif %}</a>
+{% endfor %}</nav>
+<div class="foot">
+<button class="profile" data-open="profile">{{ avatar(u.name) }}<span>{{ u.name }}<small>{{ u.role }}</small></span></button>
+<form method="post" action="/logout">{{ token() }}<button class="logout">{{ icon('logout') }} Đăng xuất</button></form>
+</div></aside>
+<main class="workspace">
+<header class="row"><div class="crumb">{{ icon(page) }} Nghỉ phép {{ icon('next') }} <b>{{ nav[page] }}</b></div>
+<div class="tools">{% if demo %}<span class="demo">DEMO</span>{% endif %}<span>{{ today|vn }}</span>
+<button data-open="profile" class="plain">{{ avatar(u.name) }}<b>{{ u.name }}</b></button></div></header>
+<div class="content">
+{% for cat,msg in get_flashed_messages(with_categories=true) %}<div role="status" class="alert {{ cat }}">{{ msg }}</div>{% endfor %}
+<div class="row heading">
+<div><h1>{{ nav[page] }}</h1><p>{{ ('Đơn của Supervisor trong bộ phận' if head else 'Đơn của nhân viên trong nhóm') if page=='review' else 'Quản lý tài khoản và giới hạn nghỉ theo ca' if page=='team' else 'Tất cả nhóm trong bộ phận' if head else u.team ~ ' · ' ~ u.role ~ (' · Ca ' ~ shifts[u.shift] if not head else '') }}</p></div>
+<div class="tools">
+{% if page not in ['team','review'] %}{{ monthbar() }}<a class="btn {{ 'primary' if head }}" href="/report.xlsx?month={{ month }}">{{ icon('down') }} Xuất Excel</a>{% endif %}
+{% if not head %}<button class="primary" data-open="new">{{ icon('plus') }} Tạo đơn</button>{% endif %}
+{% if page=='team' %}<button class="primary" data-open="add">{{ icon('plus') }} Thêm nhân sự</button>{% endif %}
+</div></div>
+{% if page=='home' %}
+<div class="metrics">
+{% for key,label,value,kind in [('list','Tổng số đơn',rows|length,'blue'),('clock','Đang chờ',stats.sup+stats.hod,'amber'),('check','Đã duyệt',stats.approved,'green'),('warn','Ca vượt ngưỡng',warnings|length,'red') if head else ('calendar','Phép năm đã sử dụng',used.get(u.id, 0) ~ ' ngày','violet')] %}
+<a href="{{ url('calendar' if key=='warn' else 'list') }}" class="panel metric {{ kind }}"><span>{{ icon(key) }}</span><div><p>{{ label }}</p><strong>{{ value }}</strong>{% if key=='calendar' %}<small>Năm {{ m.year }}</small>{% endif %}</div></a>
+{% endfor %}
+</div>
+{% endif %}
+{% if page in ['home','calendar'] %}
+<div class="split {{ 'wide' if page=='calendar' }}">
+{{ calendar_box() }}
+<div class="stack">
+{% if page=='home' %}
+<section class="panel"><div class="row"><h2>{{ 'Đơn Supervisor chờ duyệt' if head else 'Cần phê duyệt' if manager else 'Đơn gần đây' }}</h2><a href="{{ url('review' if manager else 'list') }}">Xem tất cả {{ icon('next') }}</a></div>
+{% for r in (queue if manager else rows)[:4] %}{{ item(r,manager) }}{% else %}<div class="empty">{{ icon('check') }}{{ 'Bạn đã xử lý hết đơn.' if manager else 'Chưa có đơn trong tháng.' }}</div>{% endfor %}
+</section>
+{% endif %}
+<section class="panel"><div class="row"><h2>Giới hạn nghỉ theo ca</h2>{{ icon('team') }}</div>
+<div class="limits">{% for s in shifts %}<div><small>Ca {{ shifts[s] }}</small><b>{{ limit[s] }}</b></div>{% endfor %}</div>
+<p>Tính theo người mỗi ngày, gồm cả đơn đang chờ.</p>
+{% for d,s in warnings %}<button class="warning" data-open="d{{ d }}">{{ icon('warn') }} {{ d|vn }} · Ca {{ shifts[s] }} <b>{{ loads[d,s] }}/{{ limit[s] }} người</b></button>{% endfor %}
+</section></div></div>
+{% elif page in ['list','review'] %}
+<section class="panel">
+<div class="filters"><input id="filter" placeholder="Tìm tên, mã, nhóm, loại nghỉ…" aria-label="Tìm đơn">
+<select id="filter-shift" aria-label="Lọc ca"><option value="">Tất cả ca</option>{% for s in shifts %}<option value="{{ s }}">Ca {{ shifts[s] }}</option>{% endfor %}</select>
+<select id="filter-state" aria-label="Lọc trạng thái"><option value="">Tất cả trạng thái</option>{% for k,v in states.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+{% include 'requests.html' %}
+<div class="empty" id="none" hidden>{{ icon('list') }}Không có đơn phù hợp.</div>
+</section>
+{% elif page=='team' %}
+<div class="split">
+<section class="panel"><h2>Danh sách nhân sự</h2><p>Tạo Supervisor trước, sau đó thêm nhân viên có cùng tên nhóm.</p>
+<datalist id="teams">{% for team in people|map(attribute='team')|unique %}<option value="{{ team }}">{% endfor %}</datalist>
+{% for person in people %}
+<button class="request" data-open="p{{ person.id }}">{{ avatar(person.name) }}<span class="grow"><b>{{ person.name }}</b><small>{{ person.code }} · {{ person.role }}</small></span><span>{{ person.team }}<small>Ca {{ shifts[person.shift] }} · Đã dùng {{ used.get(person.id, 0) }} ngày AL năm {{ m.year }}</small></span>{% if not person.active %}Đã khóa{% endif %}{{ icon('next') }}</button>
+{% call modal('p' ~ person.id,person.code ~ ' · ' ~ person.role) %}<form method="post" action="{{ action('edit') }}">{{ form('edit') }}{{ user_fields(person) }}</form>{% endcall %}
+{% else %}<div class="empty">Chưa có tài khoản nhân viên.</div>{% endfor %}</section>
+<div class="stack"><section class="panel"><h2>Giới hạn nghỉ theo ca</h2><p>Cảnh báo khi số người nghỉ vượt mức này.</p>
+<form method="post" action="{{ action('limits') }}">{{ form('limits') }}<div class="two">{% for s in shifts %}<label>Ca {{ shifts[s] }}<input required type="number" name="{{ s }}" min="0" max="9999" value="{{ limit[s] }}"></label>{% endfor %}</div><button class="primary">Lưu giới hạn</button></form></section>
+<section class="panel"><h2>Thời lượng nghỉ mỗi ca</h2>
+<p>Mỗi ngày nghỉ trọn ca được tính theo số giờ và phút dưới đây. Thay đổi áp dụng cho đơn mới.</p>
+<form method="post" action="{{ action('hours') }}">{{ form('hours') }}
+{% for s in shifts %}
+<div class="shift-line"><b>Ca {{ shifts[s] }}</b>
+<label>Giờ<input type="number" name="hours_{{ s }}" required min="0" max="24" value="{{ shift_minutes[s] // 60 }}"></label>
+<label>Phút<input type="number" name="minutes_{{ s }}" required min="0" max="59" value="{{ shift_minutes[s] % 60 }}"></label></div>
+{% endfor %}
+<button class="primary">Lưu thời lượng</button>
+</form></section>
+<section class="panel"><h2>Ngày công ty nghỉ</h2><p>Chủ nhật luôn được loại khỏi đơn nghỉ.</p>
+<form method="post" action="{{ action('holiday') }}">{{ form('holiday') }}<label>Ngày nghỉ bổ sung<input type="date" required name="day"></label><button>Thêm hoặc bỏ ngày</button></form>
+{% for d in holidays %}<small>{{ d|vn }}</small>{% endfor %}</section></div></div>
+{% call modal('add','Thêm nhân sự') %}<form method="post" action="{{ action('new') }}">{{ form('new') }}{{ user_fields() }}</form>{% endcall %}
+{% endif %}
+</div></main>
+{% include 'dialogs.html' %}
+{% endblock %}

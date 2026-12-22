@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{% block body %}
+<main class="login">
+<section class="sky">
+{{ brand() }}
+<div><div class="kicker">QUẢN LÝ NGHỈ PHÉP</div><h1>Chủ động lên lịch.<br>Yên tâm nghỉ ngơi.</h1></div>
+<svg viewBox="0 0 600 410" aria-hidden="true">
+<defs><linearGradient id="sun" x2="0" y2="1"><stop stop-color="#ffde94"/><stop offset="1" stop-color="#ff9869"/></linearGradient></defs>
+<circle cx="406" cy="209" r="103" fill="url(#sun)"/>
+<path fill="#94bcff" d="M0 191 93 140 208 213 280 170 467 267 600 199V410H0Z"/>
+<path fill="#5679dd" d="M0 278 168 191 384 300 600 194V410H0Z"/>
+<path fill="#3758b5" d="M0 245Q295 348 600 250V410H0Z"/>
+<path d="M0 318Q226 282 550 410H0Z" fill="#183c8e"/>
+<path d="M0 395Q302 341 600 290V410H0Z" fill="#112b6c"/>
+<path d="M-12 145Q146 166 171 78T95 75Q90 152 300 64" fill="none" stroke="white" stroke-width="2" stroke-dasharray="7 7"/>
+<path fill="white" d="M248 39 397 12 319 109 308 68Z"/><path fill="#b1cdff" d="M308 68 397 12 316 79 319 109Z"/>
+</svg>
+</section>
+<section class="signin"><form method="post">
+{{ token() }}
+<div class="kicker">BNT WORKS &nbsp; / &nbsp; NGHỈ PHÉP</div>
+<h1>{{ 'Tạo trưởng bộ phận' if setup else 'Đăng nhập' }}</h1>
+{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+{% if setup %}<label>Mã khởi tạo trong cửa sổ máy chủ<input name="setup" required></label>
+<label>Họ và tên<input name="name" required maxlength="80"></label>
+<label>Email nhận thông báo (tùy chọn)<input type="email" name="email"></label>{% endif %}
+<label>Mã nhân viên<input name="code" required maxlength="32" autocomplete="username" placeholder="Nhập mã nhân viên" value="{{ 'HOD' if demo else '' }}"></label>
+<label>Mật khẩu<input type="password" minlength="{{ 10 if setup else 1 }}" maxlength="128" required name="password" placeholder="{{ 'Tối thiểu 10 ký tự' if setup else 'Nhập mật khẩu' }}" autocomplete="{{ 'new-password' if setup else 'current-password' }}"></label>
+<button class="primary">{{ 'Tạo tài khoản' if setup else 'Đăng nhập' }} {{ icon('next') }}</button>
+{% if demo %}<div class="alert">Bản thử nghiệm · Chọn mã để đăng nhập<br><b>HOD</b> · <b>SUP</b> · <b>NV01</b><br>Mật khẩu chung <b>Demo@12345</b></div>{% endif %}
+</form></section>
+</main>
+{% endblock %}
