@@ -26,21 +26,21 @@ class LeaveTest(unittest.TestCase):
         self.admin = app.test_client()
         self.admin.get('/login')
         resp = self.submit(self.admin, '/login', name='Admin', code='ROOT', setup=app.config['SETUP'],
-                           password='test-pass-123')
+                           password='Test@123')
         self.assertEqual(resp.status_code, 302)
         for code, role, team in [('S', SUP, 'North'), ('T', SUP, 'South'),
                                  ('A', EMP, 'North'), ('B', EMP, 'South'), ('H', 'Head of Department', 'Head')]:
             self.action(self.admin, 'new', code=code, role=role, team=team, name='Head' if code == 'H' else 'Name-' + code,
-                        password='test-pass-123', shift='A')
+                        password='012345', shift='A')
         with db():
-            db().execute('UPDATE users SET must_change=0')
+            db().execute("UPDATE users SET must_change=0,password=(SELECT password FROM users WHERE code='ROOT')")
         self.head = self.login('H')
         self.s, self.t, self.a, self.b = [self.login(c) for c in 'STAB']
 
     def login(self, code):
         client = app.test_client()
         client.get('/login')
-        self.assertEqual(self.submit(client, '/login', code=code, password='test-pass-123').status_code, 302)
+        self.assertEqual(self.submit(client, '/login', code=code, password='Test@123').status_code, 302)
         return client
 
     def submit(self, client, url, **data):
@@ -349,14 +349,14 @@ class LeaveTest(unittest.TestCase):
         template = self.admin.get('/staff/template.xlsx')
         book = load_workbook(io.BytesIO(template.data))
         sheet = book.active
-        self.assertEqual([c.value for c in sheet[1]], ['ID','Họ và Tên','Khu vực','Nhóm','Bộ phận'])
+        self.assertEqual([c.value for c in sheet[1]], ['ID','Họ và Tên','Khu vực','Nhóm','Bộ phận','Chức vụ'])
         def upload():
             data = io.BytesIO()
             book.save(data)
             data.seek(0)
             return self.submit(self.admin,'/staff/import',shift='D',staff=(data,'staff.xlsx'))
         for i in (2,3):
-            for n,v in enumerate(['0012','Nguyễn Hương','Kho','Ca 2','BP'],1):
+            for n,v in enumerate(['0012','Nguyễn Hương','Kho','Ca 2','BP','Supervisor'],1):
                 sheet.cell(i,n,v)
         self.assertEqual(upload().status_code,302)
         for bad in ['a', '=1+1', None]:
@@ -364,19 +364,22 @@ class LeaveTest(unittest.TestCase):
             self.assertEqual(upload().status_code,302)
             self.assertFalse(one("SELECT id FROM users WHERE code='0012'"))
         sheet['A3'] = '0013'
-        response = upload()
+        with patch('app.secrets.randbelow',side_effect=[42,42,567890]):
+            response = upload()
         credentials = load_workbook(io.BytesIO(response.data)).active
         self.assertEqual(credentials['A2'].value,'0012')
         pw = credentials['C2'].value
+        self.assertEqual(pw,'000042')
         self.assertNotEqual(pw,credentials['C3'].value)
         row = one("SELECT * FROM users WHERE code='0012'")
         self.assertEqual((row['shift'],row['role'],row['must_change']),('D',EMP,1))
+        self.assertEqual(row['position'],'Supervisor')
         self.assertNotEqual(row['password'],pw)
         client = app.test_client()
         client.get('/login')
         self.submit(client,'/login',code='0012',password=pw)
         self.assertEqual(client.get('/report.xlsx').location,'/first-password')
-        self.action(client,'password',old=pw,password='changed-pass')
+        self.action(client,'password',old=pw,password='Changed!7')
         self.assertEqual(client.get('/').status_code,200)
 
     def test_groups_departments_and_admin(self):
@@ -440,6 +443,97 @@ class LeaveTest(unittest.TestCase):
         self.action(self.admin,'holiday',day='2030-04-01',until='2030-04-02',name='Đổi lịch')
         self.assertEqual(self.used(),0)
         self.assertIn('0 giờ', self.a.get('/?page=list&month=2030-04').text)
+
+
+    def test_password_rules_and_temp_reset(self):
+        for bad in ('12345','1234567','12345X','１２３４５６'):
+            self.action(self.admin,'new',name='New',team='North',code='U',role=EMP,shift='A',password=bad)
+            self.assertIsNone(one("SELECT 1 FROM users WHERE code='U'"))
+        self.action(self.admin,'edit',uid=4,name='Name-A',team='North',active='on',shift='A',
+                    password='000042',position='Tổ trưởng')
+        c=app.test_client()
+        c.get('/login')
+        self.submit(c,'/login',code='A',password='000042',remember='1')
+        self.assertEqual(c.get('/').location, '/first-password')
+        self.assertFalse(c.get_cookie('nghiphep_user_4'))
+        self.assertEqual(c.get('/first-password').text.count('data-rule='),4)
+        for bad in ['A!1234','abc!123','Abc1234','Abcdef!', 'ABC 123','AB1e\u0301aa']:
+            self.action(c,'password',old='000042',password=bad,remember='1')
+            self.assertEqual(c.get('/').location, '/first-password')
+            self.assertFalse(c.get_cookie('nghiphep_user_4'))
+        self.action(c,'password',old='000042',password='Đabc!12',remember='1')
+        self.assertEqual(c.get('/').status_code,200)
+        self.assertTrue(c.get_cookie('nghiphep_user_4'))
+        self.assertIn('Tổ trưởng',c.get('/').text)
+        self.action(c,'password',old='Đabc!12',password='notvalid')
+        self.assertEqual(one('SELECT COUNT(*) FROM saved_logins')[0],1)
+        self.action(c,'password',old='Đabc!12',password='New!456')
+        self.assertIsNone(c.get_cookie('nghiphep_user_4'))
+        self.assertEqual(one('SELECT COUNT(*) FROM saved_logins')[0],0)
+
+    def test_temp_throttle(self):
+        self.action(self.admin,'edit',uid=4,name='A',team='North',active='on',shift='A',password='000042')
+        c=app.test_client()
+        c.get('/login')
+        for i in range(5):
+            self.assertEqual(self.submit(c,'/login',code='A',password='000043').status_code,400)
+        self.assertIn('10 phút',self.submit(c,'/login',code='A',password='000042').text)
+        with db():
+            db().execute('UPDATE temp_failures SET until=0')
+        self.assertEqual(self.submit(c,'/login',code='A',password='000042').status_code,302)
+
+    def test_remember_two_accounts_and_revoke(self):
+        c=app.test_client()
+        c.get('/login')
+        self.assertFalse(self.a.get_cookie('nghiphep_user_4'))
+        for code in ('A','B'):
+            self.submit(c,'/login',code=code,password='Test@123',remember='1')
+            self.submit(c,'/logout',switch='1')
+        self.assertEqual(c.get('/login').text.count('class="saved-account"'),2)
+        cookie=c.get_cookie('nghiphep_user_4')
+        self.assertTrue(cookie.http_only)
+        self.assertEqual(cookie.same_site,'Strict')
+        self.assertEqual(cookie.max_age,2592000)
+        self.assertNotEqual(cookie.value,one('SELECT digest FROM saved_logins WHERE uid=4')[0])
+        self.assertNotIn(cookie.value, c.get('/login').text)
+        self.submit(c,'/login',saved=4)
+        with c.session_transaction() as state:
+            self.assertEqual(state['id'],4)
+        self.assertNotEqual(cookie.value,c.get_cookie('nghiphep_user_4').value)
+        self.submit(c,'/logout')
+        self.assertIsNone(c.get_cookie('nghiphep_user_4'))
+        self.assertEqual(c.get('/login').text.count('class="saved-account"'),1)
+        c.set_cookie('nghiphep_user_4',cookie.value)
+        self.assertEqual(self.submit(c,'/login',saved=4).status_code,400)
+        self.submit(c,'/login',saved=5,forget='1')
+        self.assertIsNone(c.get_cookie('nghiphep_user_5'))
+        self.assertEqual(one('SELECT COUNT(*) FROM saved_logins')[0],0)
+
+    def test_expiry_and_admin_revoke(self):
+        c=app.test_client()
+        c.get('/login')
+        for reason in ['expiry','reset']:
+            self.submit(c,'/login',code='A',password='Test@123',remember='1')
+            self.submit(c,'/logout',switch='1')
+            if reason=='expiry':
+                with db():
+                    db().execute('UPDATE saved_logins SET expires=1')
+            else:
+                self.action(self.admin,'edit',uid=4,name='A',team='North',active='on',shift='A',password='010203')
+            self.assertEqual(self.submit(c,'/login',saved=4).status_code,400)
+            self.assertNotIn('class="saved-account"',c.get('/login').text)
+
+    def test_old_template(self):
+        template = self.admin.get('/staff/template.xlsx')
+        book=load_workbook(io.BytesIO(template.data))
+        book.active.delete_cols(6)
+        book.active.append(['Old01','Nguyễn An','Kho','Nhập','Vận hành'])
+        data=io.BytesIO()
+        book.save(data)
+        data.seek(0)
+        res=self.submit(self.admin,'/staff/import',shift='A',staff=(data,'v13.xlsx'))
+        self.assertEqual(res.status_code,200)
+        self.assertEqual(one("SELECT position FROM users WHERE code='Old01'")[0],'')
 
 
 if __name__ == '__main__':

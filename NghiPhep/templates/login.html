@@ -16,19 +16,34 @@
 <path fill="white" d="M248 39 397 12 319 109 308 68Z"/><path fill="#b1cdff" d="M308 68 397 12 316 79 319 109Z"/>
 </svg>
 </section>
-<section class="signin"><form method="post">
-{{ token() }}
+<section class="signin"><div class="login-body">
 <div class="kicker">QUẢN LÝ NGHỈ PHÉP</div>
 <h1>{{ 'Tạo Admin' if setup else 'Đăng nhập' }}</h1>
 {% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+{% if g.saved %}
+<div class="saved-logins">
+<p>Tài khoản đã ghi nhớ</p>
+{% for account in g.saved %}
+<form method="post" class="saved-account">{{ token() }}<input type="hidden" name="saved" value="{{ account.id }}">
+<button class="resume">{{ avatar(account.name) }}<span>{{ account.name }}<small>{{ account.code }}</small></span>{{ icon('next') }}</button>
+<button class="forget" name="forget" value="1" aria-label="Quên tài khoản {{ account.code }}">Quên</button>
+</form>
+{% endfor %}
+<p>Hoặc đăng nhập bằng tài khoản khác</p>
+</div>
+{% endif %}
+<form method="post" id="login-form">{{ token() }}
 {% if setup %}<label>Mã khởi tạo trong cửa sổ máy chủ<input name="setup" required></label>
 <label>Họ và tên<input name="name" required maxlength="80"></label>
 <label>Email nhận thông báo (tùy chọn)<input type="email" name="email"></label>{% endif %}
-<label>Mã nhân viên<input name="code" required maxlength="32" autocomplete="username" placeholder="Nhập mã nhân viên" value="{{ 'ADMIN' if demo else '' }}"></label>
-<label>Mật khẩu<input type="password" minlength="{{ 10 if setup else 1 }}" maxlength="128" required name="password" placeholder="{{ 'Tối thiểu 10 ký tự' if setup else 'Nhập mật khẩu' }}" autocomplete="{{ 'new-password' if setup else 'current-password' }}"></label>
+<label>Tên đăng nhập (ID)<input name="code" required maxlength="32" autocomplete="username" placeholder="Nhập mã nhân viên" value="{{ request.form.get('code', 'ADMIN' if demo and not g.saved else '') }}"></label>
+{% if setup %}{{ new_password() }}{% else %}
+<label>Mật khẩu<input type="password" maxlength="128" required name="password" placeholder="Nhập mật khẩu" autocomplete="current-password"></label>
+{{ remember('remember' in request.form) }}
+{% endif %}
 <button class="primary">{{ 'Tạo tài khoản' if setup else 'Đăng nhập' }} {{ icon('next') }}</button>
 {% if g.can_setup %}<a class="setup" href="/login?setup=1">Khởi tạo Admin bằng mã máy chủ</a>{% endif %}
 {% if demo %}<div class="alert">Bản thử nghiệm · Chọn mã để đăng nhập<br><b>ADMIN</b> · <b>HOD</b> · <b>SUP</b> · <b>NV01</b><br>Mật khẩu chung <b>Demo@12345</b></div>{% endif %}
-</form></section>
+</form></div></section>
 </main>
 {% endblock %}

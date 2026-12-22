@@ -59,7 +59,7 @@
 {% endfor %}</nav>
 <div class="foot">
 <button class="profile" data-open="profile">{{ avatar(u.name) }}<span>{{ u.name }}<small>{{ u.role }}</small></span></button>
-<form method="post" action="/logout">{{ token() }}<button class="logout">{{ icon('logout') }} Đăng xuất</button></form>
+{{ signout() }}
 </div></aside>
 <main class="workspace">
 <header class="row"><div class="crumb">{{ icon(page) }} Nghỉ phép {{ icon('next') }} <b>{{ nav[page] }}</b></div>

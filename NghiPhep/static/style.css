@@ -322,3 +322,33 @@ nav a.active{background:linear-gradient(110deg,#3469f6,#2d50d3);box-shadow:0 5px
  .wide .cell small{white-space:normal;overflow-wrap:anywhere;text-align:left;line-height:1.25;font-size:11px}
 }
 .legend .sunday:before{background:#e7ebf4!important}
+
+/* Password checklist and saved account picker */
+.login-body{width:min(405px,100%);min-width:0}
+.login-body form{width:100%}
+.remember{margin:18px 0 5px;cursor:pointer;gap:9px;font-weight:600}
+.remember input[type=checkbox]{width:18px;height:18px;accent-color:var(--blue);flex:none;cursor:pointer;padding:0}
+.trust{padding-left:27px;line-height:1.45}
+.new-pass label{margin-bottom:9px}
+.policy{display:grid;grid-template-columns:1fr 1.32fr;gap:9px 8px;padding:13px;background:#f5f7fc;border-radius:11px;color:#51617a;font-size:12px}
+.policy span{display:flex;align-items:center;gap:6px}
+.policy i{display:grid;place-items:center;flex:none;font-style:normal;font-size:16px;line-height:1;width:17px;height:17px}
+.policy .passed{color:#096b55;font-weight:600}
+.passed i{color:#fff;background:#078467;border-radius:50%;font-size:11px}
+.saved-logins{margin:6px 0 18px}
+.saved-logins p{font-size:13px;margin-bottom:7px}
+.saved-account{display:flex;align-items:center;border:1px solid var(--line);border-radius:14px;padding:5px;gap:6px;margin-bottom:10px}
+.saved-account button{border:none;margin:0;padding:8px}
+.saved-account .resume{justify-content:flex-start;text-align:left;min-width:0;flex:1}
+.resume span{overflow-wrap:anywhere}
+.resume .ico{margin-left:auto;color:var(--blue)}
+.saved-account .forget{width:auto;font-size:12px;color:var(--muted)}
+#profile .logout{margin:9px 0;padding:7px 0;color:var(--blue)}
+#profile .logout:last-child{color:#be334e}
+#profile .logout:hover{background:var(--bg)}
+@media(max-width:440px){
+ .signin{padding:24px 20px}
+ .policy{grid-template-columns:1fr;padding:11px 14px;gap:7px}
+ .welcome section{padding:20px}
+ .remember{font-size:13px}
+}

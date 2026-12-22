@@ -7,8 +7,10 @@
 {% for msg in get_flashed_messages() %}<div class="alert error">{{ msg }}</div>{% endfor %}
 <form method="post" action="/action/password">{{ token() }}
 <input type="hidden" name="email" value="{{ u.email }}">
+<input type="hidden" name="code" value="{{ u.code }}" autocomplete="username">
 <label>Mật khẩu tạm<input required type="password" name="old" autocomplete="current-password"></label>
-<label>Mật khẩu mới<input required type="password" name="password" autocomplete="new-password" minlength="10" maxlength="128" placeholder="Tối thiểu 10 ký tự"></label>
+{{ new_password() }}
+{{ remember(session.remember) }}
 <button class="primary">Lưu và tiếp tục {{ icon('next') }}</button></form>
 <form method="post" action="/logout">{{ token() }}<button class="plain">Đăng xuất</button></form>
 </section></main>

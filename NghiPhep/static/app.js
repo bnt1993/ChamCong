@@ -101,10 +101,10 @@ if (person) {
     $('#person h2').textContent = p ? 'Phân quyền · ' + p.code : 'Thêm nhân sự';
     controls.code.readOnly = !!p;
     controls.password.required = !p;
-    controls.password.placeholder = p ? 'Để trống để giữ nguyên' : 'Tối thiểu 10 ký tự';
+    controls.password.placeholder = p ? 'Để trống để giữ nguyên' : 'Nhập đúng 6 chữ số';
     controls.active.closest('label').hidden = !p;
     if (p) {
-      for (const k of ['code','name','department','area','team','shift','role','email']) {
+      for (const k of ['code','name','position','department','area','team','shift','role','email']) {
         controls.namedItem(k).value = p[k];
       }
       controls.uid.value = p.id;
@@ -164,4 +164,29 @@ if (schedule) {
   f.day.onchange = () => { f.until.min = f.until.value = f.day.value; };
   document.querySelectorAll('[data-remove]').forEach(form => form.onsubmit = () =>
     confirm('Xóa ngày nghỉ này và tính lại phép cho các đơn liên quan?'));
+}
+
+// Match Python's Unicode categories, including Vietnamese uppercase letters.
+for (const field of document.querySelectorAll('.new-pass')) {
+  const input = field.querySelector('input');
+  const rules = {
+    length: value => Array.from(value).length >= 7,
+    upper: value => /\p{Lu}/u.test(value),
+    digit: value => /[0-9]/.test(value),
+    special: value => /[\p{P}\p{S}]/u.test(value)
+  };
+  function validate() {
+    let valid = true;
+    for (const item of field.querySelectorAll('[data-rule]')) {
+      const passed = rules[item.dataset.rule](input.value);
+      item.classList.toggle('passed', passed);
+      item.querySelector('i').textContent = passed ? '✓' : '○';
+      valid = valid && passed;
+    }
+    input.setCustomValidity(input.value && !valid ? 'Mật khẩu chưa đáp ứng đủ 4 yêu cầu.' : '');
+  }
+  input.addEventListener('input', validate);
+  input.addEventListener('change', validate);
+  window.addEventListener('pageshow', validate);
+  validate();
 }

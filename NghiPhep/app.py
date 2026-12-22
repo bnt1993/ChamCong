@@ -1,5 +1,7 @@
 """Quản lý nghỉ phép."""
 import calendar
+import hashlib
+import unicodedata
 from staff_excel import read_staff, workbook
 import io
 import os
@@ -82,6 +84,8 @@ def migrate_staff(schema):
         sql(f'INSERT INTO users_new({cols}) SELECT {cols} FROM users')
         sql('DROP TABLE users')
         sql('ALTER TABLE users_new RENAME TO users')
+    if 'position' not in {r['name'] for r in sql('PRAGMA table_info(users)')}:
+        sql("ALTER TABLE users ADD COLUMN position TEXT NOT NULL DEFAULT ''")
     if 'kind' not in {r['name'] for r in sql('PRAGMA table_info(holidays)')}:
         sql("ALTER TABLE holidays ADD COLUMN kind TEXT NOT NULL DEFAULT 'company'")
         sql("ALTER TABLE holidays ADD COLUMN name TEXT NOT NULL DEFAULT 'Nghỉ công ty'")
@@ -185,8 +189,26 @@ def number(key, largest=366):
 
 def password():
     p = request.form.get('password', '')
-    check(10 <= len(p) <= 128, 'Mật khẩu cần từ 10 đến 128 ký tự.')
+    check(7 <= len(p) <= 128, 'Mật khẩu mới cần từ 7 đến 128 ký tự.')
+    check(any(unicodedata.category(c) == 'Lu' for c in p), 'Mật khẩu cần có chữ in hoa.')
+    check(re.search('[0-9]', p), 'Mật khẩu cần có chữ số từ 0 đến 9.')
+    check(any(unicodedata.category(c)[0] in 'PS' for c in p), 'Mật khẩu cần có ký tự đặc biệt.')
     return generate_password_hash(p)
+
+
+def temp_password():
+    value = request.form.get('password', '')
+    check(re.fullmatch('[0-9]{6}', value), 'Mật khẩu tạm phải gồm đúng 6 chữ số.')
+    return generate_password_hash(value)
+
+
+def new_pins(count):
+    pins = set()
+    while len(pins) < count:
+        pin = f'{secrets.randbelow(1_000_000):06d}'
+        if pin not in pins:
+            pins.add(pin)
+            yield pin
 
 
 def email():
@@ -251,6 +273,94 @@ def common():
                 shifts=SHIFTS, pending=PENDING, today=now().date(), demo=app.config['DEMO'])
 
 
+REMEMBER_SECONDS = 30 * 24 * 3600
+
+
+def cookie_name(uid):
+    prefix = 'nghiphep_demo_' if app.config['DEMO'] else 'nghiphep_user_'
+    return prefix + str(uid)
+
+
+def digest(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def saved_accounts():
+    # A cookie is a random device credential, never a password or a session ID.
+    prefix = cookie_name('')
+    result = []
+    for name, token in request.cookies.items():
+        if not name.startswith(prefix):
+            continue
+        user = one("""SELECT u.id,u.code,u.name FROM users u JOIN saved_logins s ON s.uid=u.id
+                      WHERE s.digest=? AND s.version=u.version AND u.active=1
+                      AND u.must_change=0 AND s.expires>?""", digest(token), int(time.time()))
+        if user and cookie_name(user['id']) == name:
+            result.append(user)
+    return result
+
+
+def set_device(response, uid, version, remember, expires=None):
+    """Replace, revoke or rotate the credential for this account on this browser."""
+    key = cookie_name(uid)
+    old = request.cookies.get(key)
+    now_sec = int(time.time())
+    expires = expires or now_sec + REMEMBER_SECONDS
+    with db():
+        sql('DELETE FROM saved_logins WHERE expires<=?', now_sec)
+        if old:
+            sql('DELETE FROM saved_logins WHERE uid=? AND digest=?', uid, digest(old))
+        if remember:
+            token = secrets.token_urlsafe(32)
+            sql('INSERT INTO saved_logins VALUES(?,?,?,?)', digest(token), uid, version, expires)
+            response.set_cookie(key, token, max_age=expires-now_sec, httponly=True,
+                                samesite='Strict', secure=app.config['SESSION_COOKIE_SECURE'] or request.is_secure)
+        elif old:
+            response.delete_cookie(key)
+    return response
+
+
+def start_session(user, remember):
+    session.clear()
+    session.permanent = False
+    session.update(id=user['id'], version=user['version'], remember=remember)
+
+
+def use_saved():
+    uid = number('saved', 99999999)
+    token = request.cookies.get(cookie_name(uid), '')
+    with db():
+        db().execute('BEGIN IMMEDIATE')
+        if 'forget' in request.form:
+            return set_device(redirect('/login'), uid, 0, False)
+        user = one("""SELECT u.*,s.expires FROM users u JOIN saved_logins s ON s.uid=u.id
+                      WHERE u.id=? AND u.active=1 AND u.must_change=0 AND s.version=u.version
+                      AND s.digest=? AND s.expires>?""", uid, digest(token), int(time.time()))
+        check(user, 'Lượt ghi nhớ đã hết hạn. Vui lòng đăng nhập lại.')
+        start_session(user, True)
+        return set_device(redirect('/'), uid, user['version'], True, user['expires'])
+
+
+def validate_login(user):
+    # Limit guesses on short temporary codes across browsers, IPs and restarts.
+    if user and user['must_change']:
+        now_sec = int(time.time())
+        with db():
+            db().execute('BEGIN IMMEDIATE')
+            sql('DELETE FROM temp_failures WHERE until<=?', now_sec)
+            row = one('SELECT failures FROM temp_failures WHERE uid=?', user['id'])
+            check(not row or row['failures'] < 5, 'Đã thử sai nhiều lần. Vui lòng thử lại sau 10 phút.')
+            valid = check_password_hash(user['password'], request.form.get('password', ''))
+            if valid:
+                sql('DELETE FROM temp_failures WHERE uid=?', user['id'])
+            else:
+                sql("""INSERT INTO temp_failures VALUES(?,1,?) ON CONFLICT(uid)
+                       DO UPDATE SET failures=failures+1""", user['id'], now_sec + 600)
+    else:
+        valid = user and check_password_hash(user['password'], request.form.get('password', ''))
+    check(valid, 'Mã nhân viên hoặc mật khẩu chưa đúng.')
+
+
 @app.route('/login', methods=['GET', 'POST'])
 def login():
     if g.user:
@@ -258,6 +368,7 @@ def login():
     available = not one('SELECT 1 FROM users WHERE role=?', ADMIN)
     setup = available and (not one('SELECT 1 FROM users') or 'setup' in request.args or 'setup' in request.form)
     g.can_setup = available and not setup
+    g.saved = [] if setup else saved_accounts()
     if request.method == 'POST':
         key = request.remote_addr
         t = time.monotonic()
@@ -265,6 +376,8 @@ def login():
         if len(attempts[key]) >= 10:
             return render_template('login.html', setup=setup, error='Thử lại sau 1 phút.'), 429
         try:
+            if 'saved' in request.form and not setup:
+                return use_saved()
             code = field('code', 32).upper()
             check(re.fullmatch(r'[A-Z0-9_.-]+', code), 'Mã chỉ gồm chữ không dấu, số, dấu chấm, gạch ngang hoặc dưới.')
             if setup:
@@ -276,13 +389,12 @@ def login():
                     sql("INSERT INTO users(code,name,password,role,team,shift,quota,email) VALUES(?,?,?,?,'Bộ phận','A',0,?)",
                         code, field('name', 80), password(), ADMIN, email())
             user = one('SELECT * FROM users WHERE code=? AND active=1', code)
-            check(user and check_password_hash(user['password'], request.form.get('password', '')),
-                  'Mã nhân viên hoặc mật khẩu chưa đúng.')
-            session.clear()
-            session.permanent = True
-            session.update(id=user['id'], version=user['version'])
+            validate_login(user)
+            remember = 'remember' in request.form and not setup
+            start_session(user, remember)
             attempts.pop(key, None)
-            return redirect('/')
+            return set_device(redirect('/'), user['id'], user['version'],
+                              remember and not user['must_change'])
         except ValueError as e:
             attempts[key].append(t)
             return render_template('login.html', setup=setup, error=str(e)), 400
@@ -291,8 +403,11 @@ def login():
 
 @app.post('/logout')
 def logout():
+    response = redirect('/login')
+    if 'switch' not in request.form or not session.get('remember'):
+        set_device(response, g.user['id'], g.user['version'], False)
     session.clear()
-    return redirect('/login')
+    return response
 
 
 def scope():
@@ -570,6 +685,8 @@ def save_person(edit):
     uid = number('uid', 99999999) if edit else None
     old = one('SELECT * FROM users WHERE id=?', uid)
     check(not edit or old, 'Không tìm thấy tài khoản.')
+    position = (field('position', 80, True) if 'position' in request.form
+                else (old['position'] if old else ''))
     role = field('role') if 'role' in request.form else (old['role'] if old else EMP)
     shift, team = field('shift', 1), field('team', 60)
     area, dept = (field(k, 60) if k in request.form else (old[k] if old else 'Chung')
@@ -596,7 +713,10 @@ def save_person(edit):
         sql("""UPDATE users SET name=?,area=?,department=?,team=?,shift=?,role=?,email=?,
                password=?,must_change=?,active=?,version=version+1 WHERE id=?""",
             field('name',80), area, dept, team, shift, role, email(),
-            password() if reset else old['password'], 1 if reset else old['must_change'], active, uid)
+            temp_password() if reset else old['password'], 1 if reset else old['must_change'], active, uid)
+        sql('DELETE FROM saved_logins WHERE uid=?', uid)
+        if reset:
+            sql('DELETE FROM temp_failures WHERE uid=?', uid)
         sql('DELETE FROM extra_groups WHERE uid=?', uid)
         if uid == g.user['id']:
             session['version'] += 1
@@ -606,7 +726,8 @@ def save_person(edit):
         check(not one('SELECT 1 FROM users WHERE code=?', code), 'ID đã tồn tại.')
         uid = sql("""INSERT INTO users(code,name,password,role,team,shift,quota,email,area,department,must_change)
                      VALUES(?,?,?,?,?,?,0,?,?,?,1)""",
-                  code, field('name',80), password(), role, team, shift, email(), area, dept).lastrowid
+                  code, field('name',80), temp_password(), role, team, shift, email(), area, dept).lastrowid
+    sql('UPDATE users SET position=? WHERE id=?', position, uid)
     db().executemany('INSERT INTO extra_groups VALUES(?,?,?)', [(uid,a,t) for a,t in managed])
     if edit and old['role'] == SUP:
         check(not one("""SELECT 1 FROM requests r WHERE r.department=? AND r.state='sup'
@@ -638,7 +759,7 @@ def import_staff():
             for code, *_ in rows:
                 check(not one('SELECT 1 FROM users WHERE code=?', code), f'ID {code} đã tồn tại.')
         validate_ids()
-        accounts = [(r[0], r[1], secrets.token_urlsafe(12)) for r in rows]
+        accounts = [(r[0], r[1], pin) for r, pin in zip(rows, new_pins(len(rows)))]
         hashed = [generate_password_hash(a[2]) for a in accounts]
         output = workbook(accounts)
         with db():
@@ -647,9 +768,9 @@ def import_staff():
                        session['id'], session['version'], ADMIN):
                 abort(403)
             validate_ids()
-            for (code,name,area,team,dept), pw in zip(rows, hashed):
-                sql("""INSERT INTO users(code,name,area,team,department,password,shift,role,quota,must_change)
-                       VALUES(?,?,?,?,?,?,?,?,0,1)""", code,name,area,team,dept,pw,shift,EMP)
+            for (code,name,area,team,dept,position), pw in zip(rows, hashed):
+                sql("""INSERT INTO users(code,name,area,team,department,position,password,shift,role,quota,must_change)
+                       VALUES(?,?,?,?,?,?,?,?,?,0,1)""", code,name,area,team,dept,position,pw,shift,EMP)
         flash(f'Đã thêm {len(rows)} nhân sự. Mật khẩu tạm chỉ tải một lần. Hãy gửi riêng cho từng người.')
         return send_file(output, as_attachment=True, download_name='TaiKhoan-Moi.xlsx')
     except ValueError as e:
@@ -724,12 +845,18 @@ def change(action):
                 check(request.form.get('old') != request.form.get('password'), 'Hãy chọn mật khẩu mới khác mật khẩu cũ.')
                 sql('UPDATE users SET password=?,email=?,must_change=0,version=version+1 WHERE id=?',
                     password(), email(), g.user['id'])
+                sql('DELETE FROM saved_logins WHERE uid=?', g.user['id'])
+                sql('DELETE FROM temp_failures WHERE uid=?', g.user['id'])
                 session['version'] += 1
+                session['remember'] = 'remember' in request.form
                 msg = 'Đã cập nhật tài khoản.'
             else:
                 month = manage(action) or month
                 msg = 'Đã lưu thay đổi.'
         flash(msg)
+        if action == 'password':
+            return set_device(redirect(url_for('dashboard', page=page, month=str(month)[:7])),
+                              g.user['id'], session['version'], session['remember'])
         if notification:
             notify(*notification)
     except ValueError as err:
@@ -787,7 +914,7 @@ def dashboard():
         for r in sql('SELECT * FROM extra_groups'):
             extras[r['uid']].append([r['area'], r['team']])
         people = [dict(r, groups=extras[r['id']]) for r in sql('''SELECT id,name,code,email,role,team,
-                  area,department,shift,active,must_change FROM users ORDER BY department,area,team,role DESC,name''')]
+                  area,department,position,shift,active,must_change FROM users ORDER BY department,area,team,role DESC,name''')]
     return render_template('dashboard.html', page=page, rows=rows, queue=queue, m=m, month=str(m)[:7],
                            prev=prev, nxt=nxt, limit=limit, loads=loads, by_day=by_day,
                            weeks=calendar.Calendar().monthdatescalendar(m.year, m.month),

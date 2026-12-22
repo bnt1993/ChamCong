@@ -29,7 +29,7 @@ jobs:
           architecture: x64
       - name: Install dependencies
         run: python -m pip install -r requirements.txt "pyinstaller>=6.12,<7" "resvg-py==0.5.0"
-      - name: Test leave requests and permissions
+      - name: Test leave requests, positions, password rules and remembered accounts
         run: python -m unittest -v test_leave
       - name: Render Windows icon and generate staff template
         run: |
@@ -58,7 +58,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      TAG: nghiphep-v1.3.0
+      TAG: nghiphep-v1.4.0
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -68,18 +68,21 @@ jobs:
           set -eu
           sha256sum NghiPhep.exe NhanSu-Mau.xlsx | tee SHA256SUMS.txt
           cat > notes.md <<'EOF'
-          **Quản lý nghỉ phép 1.3.0 cho Windows 64-bit**
+          **Quản lý nghỉ phép 1.4.0 cho Windows 64-bit**
 
           Tải NghiPhep.exe vào một thư mục có quyền ghi. Mở tệp để khởi động ứng dụng tại http://127.0.0.1:8766. Lần đầu, dùng mã Setup code ở cửa sổ máy chủ để tạo tài khoản Admin. Khi nâng cấp từ bản cũ, chọn Khởi tạo Admin bằng mã máy chủ và dùng ID mới. Giữ cửa sổ này mở khi sử dụng.
 
           - Không cần cài Python hoặc Excel. Tệp chưa ký số.
-          - Admin tải mẫu NhanSu-Mau.xlsx, nhập nhân sự, phân quyền và giao nhóm cho Supervisor. Hãy giữ kín tệp mật khẩu tạm.
+          - Mẫu NhanSu-Mau.xlsx bổ sung cột Chức vụ. Admin vẫn phân quyền riêng. Mẫu 5 cột cũ vẫn dùng được.
+          - Mật khẩu tạm mới gồm 6 chữ số. Mật khẩu mới cần từ 7 ký tự, có chữ in hoa, chữ số và ký tự đặc biệt.
+          - Chỉ chọn ghi nhớ trên thiết bị cá nhân. Tài khoản đã lưu cho phép đăng nhập nhanh trong 30 ngày. Chọn Đăng xuất và quên để xóa.
+          - Khi cập nhật từ 1.3.0, tiếp tục dùng tài khoản hiện có. Chức vụ của nhân sự cũ sẽ trống cho đến khi Admin cập nhật.
           - Lịch tháng và năm hiển thị ngày lễ và ngày nghỉ công ty cho mọi người. Khi thay đổi lịch, ứng dụng tính lại cả ngày phép đã duyệt.
           - Supervisor duyệt đơn nhân viên. Head chỉ duyệt đơn Supervisor.
           - Dữ liệu nằm trong instance/leave.db cạnh EXE. Khi nâng cấp, dừng ứng dụng và sao lưu thư mục instance trước. Đặt EXE cạnh thư mục instance hiện có.
           - Để thử dữ liệu mẫu, chạy NghiPhep.exe --demo --port 8767.
           EOF
-          gh release create "$TAG" NghiPhep.exe NhanSu-Mau.xlsx SHA256SUMS.txt --target "$GITHUB_SHA" --latest=false --title "Quản lý nghỉ phép 1.3.0 | Windows x64" --notes-file notes.md
+          gh release create "$TAG" NghiPhep.exe NhanSu-Mau.xlsx SHA256SUMS.txt --target "$GITHUB_SHA" --latest=false --title "Quản lý nghỉ phép 1.4.0 | Windows x64" --notes-file notes.md
           gh release view "$TAG" --json url,assets,isDraft,targetCommitish
           gh release download "$TAG" --dir verify
           cd verify

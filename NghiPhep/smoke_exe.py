@@ -51,6 +51,7 @@ def server(exe, work, *args):
         else:
             raise RuntimeError('App did not start: ' + log.read_text(encoding='utf-8', errors='replace'))
         assert 'Quản lý nghỉ phép' in login
+        assert 'name="remember"' in login or 'data-rule="special"' in login
         assert b'.primary' in fetch('/static/style.css')
         assert b'estimate' in fetch('/static/app.js')
         csrf = re.search(r'name="csrf" value="([^"]+)"', login)[1]
@@ -103,7 +104,7 @@ def smoke(binary):
                 shutil.copytree(binary.parent / name, folder / name)
         else:
             shutil.copy2(binary, exe)
-        password = secrets.token_hex(14)
+        password = 'Aa5!' + secrets.token_hex(14)
         for first in (True, False):
             with server(exe, work) as (fetch, csrf, console, login):
                 if binary.suffix == '.exe':

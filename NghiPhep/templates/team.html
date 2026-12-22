@@ -6,14 +6,14 @@
 <section class="panel directory">
 <div class="row"><h2>Danh sách nhân sự</h2><button data-open="settings">{{ icon('clock') }} Cài đặt ca</button></div>
 <div class="filters">
-<input id="filter" placeholder="Tìm ID, tên, khu vực, nhóm, bộ phận…" aria-label="Tìm nhân sự">
+<input id="filter" placeholder="Tìm ID, tên, chức vụ, khu vực, nhóm…" aria-label="Tìm nhân sự">
 <select id="filter-state" aria-label="Vai trò"><option value="">Tất cả vai trò</option>{% for role in roles %}<option>{{ role }}</option>{% endfor %}</select>
 <select id="filter-shift" aria-label="Bộ phận"><option value="">Tất cả bộ phận</option>{% for d in people|map(attribute='department')|unique(case_sensitive=True) %}<option>{{ d }}</option>{% endfor %}</select></div>
-<div class="table-wrap"><table class="leave-table staff"><thead><tr><th>Nhân sự</th><th>Vai trò</th><th>Bộ phận</th><th>Khu vực · Nhóm</th><th>Ca</th><th>Trạng thái</th><th></th></tr></thead>
+<div class="table-wrap"><table class="leave-table staff"><thead><tr><th>Nhân sự · Chức vụ</th><th>Vai trò</th><th>Bộ phận</th><th>Khu vực · Nhóm</th><th>Ca</th><th>Trạng thái</th><th></th></tr></thead>
 <tbody id="results">
 {% for p in people %}
-<tr data-state="{{ p.role }}" data-shift="{{ p.department }}" data-search="{{ p.code }} {{ p.name }} {{ p.department }} {{ p.area }} {{ p.team }} {% for a,t in p.groups %}{{ a }} {{ t }} {% endfor %}">
-<td><b>{{ p.name }}</b><small>{{ p.code }}</small></td>
+<tr data-state="{{ p.role }}" data-shift="{{ p.department }}" data-search="{{ p.code }} {{ p.name }} {{ p.position }} {{ p.department }} {{ p.area }} {{ p.team }} {% for a,t in p.groups %}{{ a }} {{ t }} {% endfor %}">
+<td><b>{{ p.name }}</b><small>{{ p.code }}{% if p.position %} · {{ p.position }}{% endif %}</small></td>
 <td><span class="role-pill {{ 'lead' if p.role==SUP else 'boss' if p.role==HOD else 'admin' if p.role==ADMIN }}">{{ p.role }}</span></td>
 <td data-label="Bộ phận">{{ p.department }}</td>
 <td data-label="Khu vực · Nhóm">{{ p.area }} · {{ p.team }}{% for a,t in p.groups %}<small>+ {{ a }} · {{ t }}</small>{% endfor %}</td>
@@ -26,12 +26,12 @@
 </section>
 
 {% call modal('import','Nhập nhân sự từ Excel') %}
-<p>Điền đủ ID, Họ và Tên, Khu vực, Nhóm và Bộ phận. Tối đa 200 người mỗi lần. Giữ số 0 đầu của ID bằng định dạng văn bản.</p>
+<p>Điền đủ ID, Họ và Tên, Khu vực, Nhóm, Bộ phận và Chức vụ. Tối đa 200 người mỗi lần. Giữ số 0 đầu của ID bằng định dạng văn bản.</p>
 <a class="btn template" href="/staff/template.xlsx">{{ icon('down') }} Tải file mẫu Excel</a>
 <form method="post" enctype="multipart/form-data" action="/staff/import" id="upload">{{ token() }}
 <label>Tệp nhân sự (.xlsx)<input type="file" name="staff" required accept=".xlsx"></label>
 <label>Ca áp dụng khi nhập<select name="shift">{% for s,v in shifts.items() %}<option value="{{ s }}">Ca {{ v }}</option>{% endfor %}</select></label>
-<div class="alert">Tài khoản mới có quyền Employee. File mật khẩu tạm sẽ tải xuống một lần. Chỉ gửi riêng mật khẩu cho từng người.</div>
+<div class="alert">Tài khoản mới có quyền Employee. File mật khẩu tạm 6 chữ số sẽ tải xuống một lần. Chỉ gửi riêng mật khẩu cho từng người.</div>
 <button class="primary">Nhập và tải tài khoản</button></form>
 {% endcall %}
 
@@ -43,6 +43,7 @@
 <div class="two">
 <label>ID<input required name="code" maxlength="32" pattern="[A-Za-z0-9_.\-]+"></label>
 <label>Họ và Tên<input required name="name" maxlength="80"></label>
+<label>Chức vụ<input name="position" maxlength="80" placeholder="Ví dụ Thủ kho"></label>
 <label>Vai trò<select name="role">{% for r in roles %}<option>{{ r }}</option>{% endfor %}</select></label>
 <label>Bộ phận<input required name="department" list="departments" maxlength="60"></label>
 <label>Khu vực<input required name="area" list="areas" maxlength="60"></label>
@@ -55,7 +56,7 @@
 <label class="toggle" data-dept="{{ gr.department }}" data-area="{{ gr.area }}" data-team="{{ gr.team }}"><input type="checkbox" name="groups" value="{{ gr.id }}">{{ gr.area }} · {{ gr.team }}</label>
 {% endfor %}</div></div>
 <label>Email nhận thông báo (tùy chọn)<input name="email" type="email"></label>
-<label>Mật khẩu tạm<input type="password" name="password" minlength="10" maxlength="128" autocomplete="new-password"></label>
+<label>Mật khẩu tạm · 6 chữ số<input type="password" name="password" inputmode="numeric" minlength="6" maxlength="6" pattern="[0-9]{6}" autocomplete="new-password"></label>
 <button class="primary">{{ icon('check') }} Lưu tài khoản</button>
 </form>
 {% endcall %}

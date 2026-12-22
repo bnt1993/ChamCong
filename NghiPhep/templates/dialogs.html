@@ -1,12 +1,14 @@
 {% call modal('profile',u.name) %}
-<p>{{ u.code }} · {{ u.role }}</p>
+<p>{{ u.code }} · {{ u.role }}{% if u.position %} · {{ u.position }}{% endif %}</p>
 <form method="post" action="{{ action('password') }}">{{ form('password') }}
 <label>Email nhận thông báo<input type="email" name="email" value="{{ u.email }}"></label>
+<input type="hidden" name="code" value="{{ u.code }}" autocomplete="username">
 <label>Mật khẩu hiện tại<input required type="password" name="old" autocomplete="current-password"></label>
-<label>Mật khẩu mới<input required type="password" name="password" minlength="10" maxlength="128" autocomplete="new-password"></label>
+{{ new_password() }}
+{{ remember(session.remember) }}
 <button class="primary">Cập nhật tài khoản</button>
 </form>
-<form method="post" action="/logout">{{ token() }}<button>{{ icon('logout') }} Đăng xuất</button></form>
+{{ signout() }}
 {% endcall %}
 {% macro leave_form(r=None) %}
 {% set default_date = today if today.month==m.month and today.year==m.year else m %}

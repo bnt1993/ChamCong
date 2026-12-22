@@ -4,7 +4,7 @@ Web app tiếng Việt cho nhiều bộ phận, khu vực, nhóm và bốn ca 1,
 
 ## Bản EXE trên Windows 64-bit
 
-Tải [NghiPhep.exe](https://github.com/bnt1993/ChamCong/releases/download/nghiphep-v1.3.0/NghiPhep.exe) vào thư mục có quyền ghi. Bản độc lập chưa ký số, không yêu cầu cài Python hay Excel.
+Tải [NghiPhep.exe](https://github.com/bnt1993/ChamCong/releases/download/nghiphep-v1.4.0/NghiPhep.exe) vào thư mục có quyền ghi. Bản độc lập chưa ký số, không yêu cầu cài Python hay Excel.
 
 1. Mở NghiPhep.exe và giữ cửa sổ máy chủ mở. Trình duyệt sẽ mở [trang đăng nhập](http://127.0.0.1:8766).
 2. Lần đầu dùng mã cạnh dòng **Setup code** để tạo tài khoản Admin. Nếu nâng cấp, dừng bản cũ và sao lưu thư mục `instance` trước khi thay EXE. Đặt EXE cạnh thư mục `instance` cũ. Chọn **Khởi tạo Admin bằng mã máy chủ** và dùng ID mới. Tài khoản Head hiện tại giữ nguyên. Khu vực và bộ phận cũ mặc định là **Chung**.
@@ -16,7 +16,7 @@ Tải [NghiPhep.exe](https://github.com/bnt1993/ChamCong/releases/download/nghip
 Cài Python 3.11 trở lên. Giải nén cả repo rồi mở thư mục **NghiPhep**. Lần đầu cần Internet để cài thư viện. Giữ cửa sổ máy chủ mở khi dùng. Dừng bằng Ctrl+C.
 
 - **ThuDemo.bat** mở [bản thử](http://127.0.0.1:8767) trên máy này. Dữ liệu giả được lưu trong `instance/demo.db`. Không nhập dữ liệu nhân sự thật vào demo.
-- **MoApp.bat** mở [bản dùng riêng](http://127.0.0.1:8766). Lần đầu, lấy mã cạnh dòng **Setup code** ở cửa sổ máy chủ để tạo tài khoản Admin. Mật khẩu tối thiểu 10 ký tự. Nếu đóng cửa sổ trước khi tạo tài khoản, dùng mã mới khi mở lại.
+- **MoApp.bat** mở [bản dùng riêng](http://127.0.0.1:8766). Lần đầu, lấy mã cạnh dòng **Setup code** ở cửa sổ máy chủ để tạo tài khoản Admin. Mật khẩu cần ít nhất 7 ký tự, gồm chữ in hoa, chữ số và ký tự đặc biệt. Nếu đóng cửa sổ trước khi tạo tài khoản, dùng mã mới khi mở lại.
 
 Các tài khoản dưới đây chỉ có trong bản thử. Mật khẩu chung là `Demo@12345`.
 
@@ -43,12 +43,19 @@ Chạy `python app.py --open` để dùng dữ liệu riêng. Chạy `python -m 
 
 ## Nhân sự và phân quyền
 
-1. Đăng nhập Admin, chọn **Nhân sự → Tải file mẫu** hoặc tải [NhanSu-Mau.xlsx](https://github.com/bnt1993/ChamCong/releases/download/nghiphep-v1.3.0/NhanSu-Mau.xlsx). Điền các cột **ID, Họ và Tên, Khu vực, Nhóm, Bộ phận** trên trang đầu tiên, bắt đầu ở dòng 2. Giữ cột ID ở dạng văn bản để giữ số 0 đầu.
+1. Đăng nhập Admin, chọn **Nhân sự → Tải file mẫu** hoặc tải [NhanSu-Mau.xlsx](https://github.com/bnt1993/ChamCong/releases/download/nghiphep-v1.4.0/NhanSu-Mau.xlsx). Điền các cột **ID, Họ và Tên, Khu vực, Nhóm, Bộ phận, Chức vụ** trên trang đầu tiên, bắt đầu ở dòng 2. Giữ cột ID ở dạng văn bản để giữ số 0 đầu. Mẫu cũ 5 cột vẫn nhập được và để trống chức vụ. Mẫu mới cần điền đủ 6 cột.
 2. Chọn **Nhập Excel**, chọn ca và nhập tối đa 200 người cùng ca mỗi lần. Nếu có ID trùng, dòng thiếu hoặc công thức, ứng dụng hủy toàn bộ lần nhập. Tệp mẫu dùng để thêm người mới. Để cập nhật người đã có, chọn **Phân quyền** ở dòng tương ứng.
-3. Mỗi tài khoản nhập từ Excel có quyền Employee. Tệp **TaiKhoan-Moi.xlsx** tải xuống một lần chứa mật khẩu tạm riêng cho từng người. Bảo quản tệp, gửi riêng từng mật khẩu và xóa tệp sau khi bàn giao. Khi cần, Admin đặt lại mật khẩu tạm trong **Phân quyền**. Người dùng phải đổi mật khẩu tạm trước khi sử dụng.
+3. Mỗi tài khoản nhập từ Excel có quyền Employee. Chức vụ là thông tin hồ sơ, không tự cấp quyền. Admin có thể tìm theo chức vụ và cập nhật ngay trong mục Phân quyền. Tệp **TaiKhoan-Moi.xlsx** tải xuống một lần chứa mật khẩu tạm 6 chữ số riêng cho từng người, kể cả số 0 ở đầu. Bảo quản tệp, gửi riêng từng mật khẩu và xóa tệp sau khi bàn giao. Khi cần, Admin đặt lại mật khẩu tạm trong **Phân quyền**. Người dùng phải đổi mật khẩu tạm trước khi sử dụng.
 4. Chọn vai trò **Head of Department** cho người phụ trách bộ phận, **Supervisor** cho người duyệt của nhóm. Tên bộ phận, khu vực và nhóm phải khớp chính xác. Supervisor quản lý nhóm chính và có thể được giao thêm các nhóm khác cùng bộ phận. Một trong các Supervisor được phân công có thể xử lý đơn của nhóm. Head chỉ xem đơn nhân viên trong bộ phận và duyệt đơn của Supervisor.
 5. Admin quản lý mọi tài khoản và lịch chung, không được duyệt đơn hoặc xem lý do nghỉ. Thay đổi tài khoản sẽ đăng xuất các phiên cũ. Không thể tự khóa hoặc hạ quyền Admin của chính mình. Không chuyển nhóm, ca, quyền hoặc khóa người đang chờ duyệt hoặc có phép đã duyệt chưa kết thúc. Khi đổi người duyệt, bố trí người thay thế trước nếu còn đơn chờ.
 6. Trong **Cài đặt ca**, chọn thời lượng và ngưỡng cảnh báo cho từng ca. Mặc định cảnh báo khi quá 2 người mỗi ca trong cùng bộ phận mỗi ngày.
+
+## Mật khẩu và đăng nhập
+
+- Admin dùng đúng 6 chữ số khi tạo mật khẩu tạm hoặc cấp lại mật khẩu. Nhập sai mật khẩu tạm 5 lần trong 10 phút sẽ bị chặn đến hết khoảng thời gian đó. Mật khẩu đã cấp ở phiên bản cũ vẫn dùng được cho đến khi đổi.
+- Lúc khởi tạo Admin, đổi mật khẩu tạm hoặc đổi mật khẩu trong hồ sơ, các dấu tích cho biết điều kiện đã đạt. Mật khẩu mới phải có 7–128 ký tự, ít nhất một chữ in hoa, một chữ số 0–9 và một ký tự đặc biệt như !, @ hoặc #. Khoảng trắng không tính là ký tự đặc biệt.
+- Chỉ tích **Ghi nhớ tên đăng nhập và mật khẩu** trên trình duyệt cá nhân. Trong 30 ngày, bất cứ ai dùng hồ sơ trình duyệt đó cũng có thể chọn tài khoản đã lưu để đăng nhập. Mỗi tài khoản có mã ngẫu nhiên riêng trong cookie HttpOnly. Máy chủ lưu bản băm của mã. Ứng dụng không ghi mật khẩu vào cookie hay localStorage.
+- **Đổi tài khoản** kết thúc phiên và giữ tài khoản trong danh sách. **Đăng xuất và quên** hoặc **Quên** xóa lượt ghi nhớ đó. Đổi mật khẩu, đặt lại mật khẩu hoặc cập nhật tài khoản qua Admin sẽ hủy các lượt ghi nhớ cũ. Khi dùng mật khẩu tạm, chỉ ghi nhớ sau khi đổi mật khẩu thành công.
 
 ## Lịch nghỉ chung
 
