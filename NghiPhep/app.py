@@ -85,6 +85,20 @@ def migrate_requests():
               end_date=(SELECT MAX(day) FROM days WHERE rid=requests.id)""")
 
 
+def migrate_approvals():
+    """Resolve only legacy employee requests awaiting a second signature."""
+    # Keep the original actor, timestamp and comments. Never invent approval
+    # if a Supervisor decision for the current submission is missing.
+    sql("""UPDATE requests AS r
+           SET state=CASE WHEN EXISTS (
+               SELECT 1 FROM events e JOIN users a ON a.id=e.actor
+               WHERE e.rid=r.id AND e.action='Duyệt bước 1' AND a.role=?
+                 AND e.actor<>r.uid AND e.id=(SELECT MAX(id) FROM events WHERE rid=r.id)
+           ) THEN 'approved' ELSE 'sup' END,
+           revision=revision+1
+           WHERE r.state='hod' AND r.uid IN (SELECT id FROM users WHERE role=?)""", SUP, EMP)
+
+
 def init(folder=None, demo=False):
     folder = Path(folder or ROOT / 'instance')
     folder.mkdir(exist_ok=True, parents=True)
@@ -94,6 +108,7 @@ def init(folder=None, demo=False):
         db().executescript((ROOT / 'schema.sql').read_text(encoding='utf-8'))
         db().execute('BEGIN IMMEDIATE')
         migrate_requests()
+        migrate_approvals()
         if not one('SELECT 1 FROM users'):
             if demo:
                 from demo import seed
@@ -235,8 +250,9 @@ def scope():
 def can_act(row):
     u = g.user
     return row['uid'] != u['id'] and (
-        (row['state'] == 'sup' and u['role'] == SUP and row['team'] == u['team'])
-        or (row['state'] == 'hod' and u['role'] == HOD))
+        (row['owner_role'] == EMP and row['state'] == 'sup'
+         and u['role'] == SUP and row['team'] == u['team'])
+        or (row['owner_role'] == SUP and row['state'] == 'hod' and u['role'] == HOD))
 
 
 def can_edit(row):
@@ -261,15 +277,16 @@ def current_revision(row):
 
 
 def confirmation(r, role):
-    if role == SUP and r['owner_role'] == SUP:
-        return 'Không áp dụng'
+    # Preserve past decisions on closed requests from the two-step workflow.
     for e in reversed(r['history']):
-        if e['role'] == role and e['action'] in ('Duyệt bước 1', 'Duyệt cuối', 'Từ chối'):
+        if e['role'] == role and e['action'] in ('Duyệt đơn', 'Duyệt bước 1', 'Duyệt cuối', 'Từ chối'):
             result = 'Từ chối' if e['action'] == 'Từ chối' else 'Đã duyệt'
             return f"{result} · {e['name']} · {e['at']}"
-    if r['state'] == ('sup' if role == SUP else 'hod'):
-        return 'Chờ duyệt'
-    return 'Chưa đến lượt' if r['state'] == 'sup' else '—'
+    if role == HOD and r['owner_role'] == EMP:
+        return 'Chỉ xem'
+    if role == SUP and r['owner_role'] == SUP:
+        return 'Không áp dụng'
+    return 'Chờ duyệt' if r['state'] == ('sup' if role == SUP else 'hod') else '—'
 
 
 def records(month=None, queue=False):
@@ -278,8 +295,9 @@ def records(month=None, queue=False):
         cond += ' AND EXISTS(SELECT 1 FROM days d WHERE d.rid=r.id AND d.day LIKE ?)'
         args += (str(month)[:7] + '%',)
     if queue:
-        cond += ' AND r.state=? AND r.uid<>?'
-        args += ('hod' if g.user['role'] == HOD else 'sup', g.user['id'])
+        head = g.user['role'] == HOD
+        cond += ' AND r.state=? AND u.role=? AND r.uid<>?'
+        args += ('hod' if head else 'sup', SUP if head else EMP, g.user['id'])
     rows = [dict(r) for r in sql(f"""SELECT r.*,u.name,u.code,u.role AS owner_role FROM requests r
         JOIN users u ON u.id=r.uid WHERE {cond} ORDER BY r.id DESC""", *args)]
     for r in rows:
@@ -399,7 +417,7 @@ def apply_leave(rid=0):
 
 def decide(rid, action):
     cond, args = scope()
-    row = one(f'SELECT r.* FROM requests r JOIN users u ON u.id=r.uid WHERE r.id=? AND {cond}', rid, *args)
+    row = one(f'SELECT r.*,u.role AS owner_role FROM requests r JOIN users u ON u.id=r.uid WHERE r.id=? AND {cond}', rid, *args)
     if not row:
         abort(404)
     check(row['state'] in PENDING, 'Đơn đã được xử lý.')
@@ -416,8 +434,7 @@ def decide(rid, action):
             check(note, 'Hãy ghi lý do từ chối.')
             new, title = 'rejected', 'Từ chối'
         else:
-            new = 'hod' if row['state'] == 'sup' else 'approved'
-            title = 'Duyệt bước 1' if new == 'hod' else 'Duyệt cuối'
+            new, title = 'approved', 'Duyệt đơn'
     sql('UPDATE requests SET state=? WHERE id=?', new, rid)
     log(rid, title, note)
     return new

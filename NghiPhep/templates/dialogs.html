@@ -25,7 +25,7 @@
 <label>Lý do xin nghỉ<textarea name="reason" required maxlength="600" rows="3" placeholder="Nhập lý do xin nghỉ">{{ r.reason if r else '' }}</textarea></label>
 <details {{ 'open' if r and r.link }}><summary>Minh chứng (tùy chọn)</summary>
 <label>Liên kết HTTPS<input type="url" name="link" placeholder="https://" maxlength="500" value="{{ r.link if r else '' }}"></label></details>
-<small>{{ 'Supervisor → ' if u.role==EMP }}Head of Department · Trừ Chủ nhật và ngày công ty nghỉ</small>
+<small>Người duyệt · {{ SUP if u.role==EMP else HOD }} · Trừ Chủ nhật và ngày công ty nghỉ</small>
 <button class="primary">{{ icon('check' if r else 'plane') }} {{ 'Lưu thay đổi' if r else 'Gửi đơn' }}</button>
 </form>
 {% endmacro %}
@@ -44,12 +44,13 @@
 {% if r.busy %}<div class="alert error">Ca {{ shifts[r.shift] }} vượt ngưỡng nghỉ (gồm đơn chờ) · {{ r.busy|join(', ') }}</div>{% endif %}
 <h4>Lý do</h4><p>{{ r.reason }}</p>
 {% if r.link %}<a href="{{ r.link }}" rel="noopener noreferrer" target="_blank">Mở minh chứng ↗</a>{% endif %}
+{% if head and r.owner_role==EMP %}<p>Chỉ xem · Supervisor của nhóm xử lý đơn này.</p>{% endif %}
 <h4>Lịch sử xử lý</h4>
 {% for e in r.history %}<div class="event"><b>{{ e.action }}</b> · {{ e.name }}<small>{{ e.at }}</small>{% if e.note %}<p>{{ e.note }}</p>{% endif %}</div>{% endfor %}
 {% if r.act %}
 <form method="post" action="{{ action('approve') }}">{{ form('approve') }}<input type="hidden" name="rid" value="{{ r.id }}"><input type="hidden" name="revision" value="{{ r.revision }}">
 <label>Nhận xét<textarea name="note" maxlength="400" placeholder="Bắt buộc nếu từ chối" rows="2"></textarea></label>
-<div class="tools"><button class="danger" formaction="{{ action('reject') }}" data-reject>Từ chối</button><button class="primary">{{ icon('check') }} {{ 'Duyệt cuối' if head else 'Duyệt và chuyển tiếp' }}</button></div>
+<div class="tools"><button class="danger" formaction="{{ action('reject') }}" data-reject>Từ chối</button><button class="primary">{{ icon('check') }} Duyệt đơn</button></div>
 </form>
 {% elif r.uid==u.id and r.state in pending %}
 <form method="post" action="{{ action('cancel') }}" data-cancel>{{ form('cancel') }}<input type="hidden" name="rid" value="{{ r.id }}"><input type="hidden" name="revision" value="{{ r.revision }}">

@@ -16,8 +16,8 @@ def seed(db, today):
     for n, (uid, day, count, kind, state) in enumerate([
         (6, 3, 2, 'SL', 'approved'), (7, 7, 3, 'AL', 'approved'), (8, 11, 1, 'UL', 'approved'),
         (4, 14, 2, 'AL', 'approved'), (5, 17, 1, 'SL', 'approved'), (9, 23, 2, 'AL', 'approved'),
-        (6, 27, 1, 'AL', 'sup'), (4, 23, 2, 'AL', 'sup'), (10, 19, 1, 'EO', 'hod'),
-        (7, 26, 2, 'UL', 'hod'), (5, 23, 1, 'AL', 'hod')], 1):
+        (6, 27, 1, 'AL', 'sup'), (4, 23, 2, 'AL', 'sup'), (10, 19, 1, 'EO', 'approved'),
+        (2, 26, 2, 'UL', 'hod'), (5, 23, 1, 'AL', 'sup')], 1):
         team, shift = db.execute('SELECT team,shift FROM users WHERE id=?', (uid,)).fetchone()
         when = today.strftime('%d/%m/%Y 09:00')
         start = d = today.replace(day=day)
@@ -33,7 +33,9 @@ def seed(db, today):
                    (n, uid, team, shift, kind, 'Sắp xếp việc gia đình', '', state,
                     when, str(today), str(start), days[-1], minutes))
         db.executemany('INSERT INTO days VALUES(?,?)', [(n, day) for day in days])
-        for actor, action in [(uid, 'Gửi đơn'), (2 if team == 'Kho nhập' else 3, 'Duyệt bước 1'), (1, 'Duyệt cuối')]:
-            db.execute('INSERT INTO events(rid,actor,action,note,at) VALUES(?,?,?,?,?)', (n, actor, action, '', when))
-            if (actor == uid and state == 'sup') or (actor in (2, 3) and state == 'hod'):
-                break
+        db.execute('INSERT INTO events(rid,actor,action,note,at) VALUES(?,?,?,?,?)',
+                   (n, uid, 'Gửi đơn', '', when))
+        if state == 'approved':
+            approver = 2 if team == 'Kho nhập' else 3
+            db.execute('INSERT INTO events(rid,actor,action,note,at) VALUES(?,?,?,?,?)',
+                       (n, approver, 'Duyệt đơn', '', when))

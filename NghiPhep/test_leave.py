@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from openpyxl import load_workbook
 
-from app import app, init, db, one, annual_used, attempts, EMP, SUP, now, migrate_requests
+from app import app, init, db, one, annual_used, attempts, EMP, SUP, now, migrate_requests, migrate_approvals
 
 
 class LeaveTest(unittest.TestCase):
@@ -69,22 +69,69 @@ class LeaveTest(unittest.TestCase):
         self.assertEqual(self.action(self.t, 'approve', rid=1).status_code, 404)
         self.assertEqual(self.action(self.head, 'approve', rid=1).status_code, 403)
         self.assertEqual(self.action(self.a, 'approve', rid=1).status_code, 403)
+        self.assertEqual(self.action(self.head, 'reject', rid=1, note='No').status_code, 403)
+        self.assertEqual(self.state(), 'sup')
         self.action(self.s, 'approve', rid=1)
-        self.assertEqual(self.state(), 'hod')
-        self.assertEqual(self.used(), 0)
-        self.assertEqual(self.action(self.s, 'approve', rid=1).status_code, 403)
-        self.action(self.head, 'approve', rid=1)
-        self.assertEqual(self.used(), 2)
         self.assertEqual(self.state(), 'approved')
-        self.action(self.head, 'approve', rid=1)
+        self.assertEqual(self.used(), 2)
+        self.action(self.head, 'reject', rid=1, note='No')
         self.action(self.a, 'cancel', rid=1)
         self.assertEqual(self.state(), 'approved')
-        self.assertEqual(one('SELECT count(*) FROM events')[0], 3)
+        self.assertEqual(one('SELECT count(*) FROM events')[0], 2)
         self.apply(self.s)
         self.assertEqual(self.state(2), 'hod')
         self.assertEqual(self.action(self.s, 'approve', rid=2).status_code, 403)
+        self.assertEqual(self.action(self.t, 'approve', rid=2).status_code, 404)
         self.action(self.head, 'approve', rid=2)
         self.assertEqual(self.state(2), 'approved')
+        wb = load_workbook(io.BytesIO(self.head.get('/report.xlsx?month=2030-04').data))
+        self.assertEqual(wb['Đơn nghỉ']['N2'].value, 'Không áp dụng')
+        self.assertIn('Đã duyệt · Head', wb['Đơn nghỉ']['O2'].value)
+
+    def test_only_supervisor_requests_reach_head(self):
+        self.apply(self.a)
+        self.apply(self.s)
+        self.apply(self.b)
+        head = self.head.get('/?page=review').text.split('id="results"')[1].split('</tbody>')[0]
+        self.assertIn('data-open="r2"', head)
+        self.assertNotIn('data-open="r1"', head)
+        self.assertNotIn('data-open="r3"', head)
+        group = self.s.get('/?page=review').text.split('id="results"')[1].split('</tbody>')[0]
+        self.assertIn('data-open="r1"', group)
+        self.assertNotIn('data-open="r2"', group)
+        self.assertNotIn('data-open="r3"', group)
+        full = self.head.get('/?page=list&month=2030-04').text
+        for rid in (1, 3):
+            dialog = full.split(f'id="r{rid}"')[1].split('</dialog>')[0]
+            self.assertIn('Chỉ xem', dialog)
+            self.assertNotIn('/action/approve', dialog)
+            self.assertNotIn('/action/reject', dialog)
+        self.assertIn('/action/approve', full.split('id="r2"')[1].split('</dialog>')[0])
+
+    def test_legacy_approvals(self):
+        self.apply(self.a)  # confirmed by supervisor
+        self.apply(self.b)  # missing confirmation
+        self.apply(self.s)  # still waiting for Head
+        self.apply(self.a, '2030-04-03', '2030-04-04')  # old closed decision
+        with db():
+            db().execute("UPDATE requests SET state='hod' WHERE id IN (1,2)")
+            db().execute("UPDATE requests SET state='rejected' WHERE id=4")
+            db().executemany("""INSERT INTO events(rid,actor,action,note,at)
+                VALUES(?,(SELECT id FROM users WHERE code=?),?,'','02/04/2030 07:00')""",
+                [(1,'S','Duyệt bước 1'), (4,'S','Duyệt bước 1'), (4,'H','Từ chối')])
+        # The old state alone never grants the Head access to approve Employee requests.
+        self.assertEqual(self.action(self.head, 'approve', rid=1).status_code, 403)
+        with db():
+            migrate_approvals()
+            migrate_approvals()
+        self.assertEqual([self.state(i) for i in range(1,5)], ['approved','sup','hod','rejected'])
+        self.assertEqual(self.used(), 2)
+        self.assertEqual(one('SELECT COUNT(*) FROM events WHERE rid=1')[0], 2)
+        self.assertEqual(one('SELECT revision FROM requests WHERE id=1')[0], 1)
+        book = load_workbook(io.BytesIO(self.head.get('/report.xlsx?month=2030-04').data))
+        self.assertIn('Từ chối · Head', book['Đơn nghỉ']['O2'].value)
+        self.assertIn('Đã duyệt · Name-S', book['Đơn nghỉ']['N5'].value)
+        self.assertEqual(book['Đơn nghỉ']['O5'].value, 'Chỉ xem')
 
     def test_cancel_reject_overlap(self):
         self.apply(self.a)
@@ -95,13 +142,11 @@ class LeaveTest(unittest.TestCase):
         self.action(self.s, 'reject', rid=1, note='Missing note')
         self.assertEqual(self.state(), 'rejected')
         self.apply(self.a)
-        self.action(self.s, 'approve', rid=2)
         self.action(self.a, 'cancel', rid=2)
         self.assertEqual(self.state(2), 'cancelled')
         self.assertEqual(self.used(), 0)
         self.apply(self.a, kind='SL')
-        self.action(self.s, 'approve', rid=3)
-        self.action(self.head, 'reject', rid=3, note='Busy')
+        self.action(self.s, 'reject', rid=3, note='Busy')
         self.assertEqual(self.state(3), 'rejected')
         self.assertEqual(self.used(), 0)
 
@@ -147,11 +192,10 @@ class LeaveTest(unittest.TestCase):
         self.action(self.s, 'approve', rid=1, revision=0)
         self.assertEqual(self.state(), 'sup')
         self.action(self.s, 'approve', rid=1, revision=1)
-        self.assertEqual(self.state(), 'hod')
+        self.assertEqual(self.state(), 'approved')
         data.update(kind='SL', revision=1)
         self.action(self.a, 'revise', **data)
         self.assertEqual(one('SELECT kind FROM requests WHERE id=1')[0], 'AL')
-        self.action(self.head, 'approve', rid=1, revision=1)
         self.assertEqual(self.used(), 4)
         wb = load_workbook(io.BytesIO(self.a.get('/report.xlsx?month=2030-04').data))
         detail = wb['Đơn nghỉ']
@@ -159,7 +203,7 @@ class LeaveTest(unittest.TestCase):
         self.assertEqual(detail['G2'].value.date().isoformat(), '2030-03-31')
         self.assertEqual(detail['I2'].value, 34)
         self.assertIn('Đã duyệt · Name-S', detail['N2'].value)
-        self.assertIn('Đã duyệt · Head', detail['O2'].value)
+        self.assertEqual(detail['O2'].value, 'Chỉ xem')
         self.assertNotIn('data-open="edit1"', self.a.get('/?page=list&month=2030-04').text)
 
     def test_revise_validation_and_direct_supervisor_request(self):
@@ -197,7 +241,6 @@ class LeaveTest(unittest.TestCase):
             self.assertEqual((data['shift'], data['count'], data['duration']), (label, 2, expected))
         self.apply(self.a, '2030-03-30', '2030-04-02')
         self.action(self.s, 'approve', rid=1)
-        self.action(self.head, 'approve', rid=1)
         for m in ('2030-03', '2030-04'):
             book = load_workbook(io.BytesIO(self.a.get('/report.xlsx?month=' + m).data))
             detail = book['Đơn nghỉ']
@@ -252,16 +295,13 @@ class LeaveTest(unittest.TestCase):
         self.action(self.head, 'holiday', day='2030-04-01')
         self.apply(self.a, '2030-03-30', '2030-04-04')
         self.action(self.s, 'approve', rid=1)
-        self.action(self.head, 'approve', rid=1)
         self.assertEqual(self.used(), 4)  # 30 March and 2–4 April
         self.apply(self.a, '2030-03-28', '2030-03-29', 'SL')
         self.action(self.s, 'approve', rid=2)
-        self.action(self.head, 'approve', rid=2)
         self.apply(self.s, '2030-03-30', '2030-03-30')
         self.action(self.head, 'approve', rid=3)
         self.apply(self.a, '2029-01-02', '2029-01-02')
         self.action(self.s, 'approve', rid=4)
-        self.action(self.head, 'approve', rid=4)
         self.assertEqual(self.used(2029), 1)
         self.assertEqual(self.used(), 4)
         with patch('app.now', return_value=datetime(2030, 4, 2, 10)):
@@ -283,7 +323,6 @@ class LeaveTest(unittest.TestCase):
                     reason='Change dates', kind='AL', written_on='2030-03-26')
         self.assertEqual(self.used(), 0)
         self.action(self.s, 'approve', rid=1, revision=1)
-        self.action(self.head, 'approve', rid=1, revision=1)
         self.assertEqual(self.used(), 18)
 
     def test_manage_and_access(self):

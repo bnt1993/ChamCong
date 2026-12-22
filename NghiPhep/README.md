@@ -18,7 +18,7 @@ Các tài khoản dưới đây chỉ có trong bản thử. Mật khẩu chung 
 | SUP2 | Supervisor | Kho xuất |
 | HOD | Head of Department | Cả hai nhóm |
 
-Để thử, đăng nhập NV01, chọn ngày chưa có đơn trên lịch và gửi đơn. Đăng xuất, dùng SUP mở **Phê duyệt** và chọn **Duyệt và chuyển tiếp**. Dùng HOD để **Duyệt cuối**. Đăng nhập NV01 để xem lịch sử và tổng số ngày phép năm đã sử dụng. Trên điện thoại, chạm ảnh đại diện góc phải để đổi mật khẩu hoặc đăng xuất.
+Để thử, đăng nhập NV01, chọn ngày chưa có đơn trên lịch và gửi đơn. Đăng xuất, dùng SUP mở **Phê duyệt** và chọn **Duyệt đơn**. Đơn NV01 hoàn tất ngay. HOD xem kết quả trong **Đơn nghỉ phép**. Để thử quyền duyệt của HOD, dùng SUP tạo đơn cá nhân rồi đăng nhập HOD và mở **Phê duyệt**. Đăng nhập NV01 để xem lịch sử và tổng số ngày phép năm đã sử dụng. Trên điện thoại, chạm ảnh đại diện góc phải để đổi mật khẩu hoặc đăng xuất.
 
 ## Chạy từ terminal
 
@@ -42,9 +42,9 @@ Chạy `python app.py --open` để dùng dữ liệu riêng. Chạy `python -m 
 
 Chọn **Tạo đơn**, kiểm tra **Ngày viết đơn** (mặc định hôm nay theo giờ Việt Nam), chọn **Từ ngày**, **Đến ngày**, mã phép và điền lý do. Có thể chọn ngày viết khác mà vẫn giữ nguyên thời điểm gửi thực tế. Các mã gồm AL (phép năm), SL (nghỉ ốm), UL (không lương), MAT (thai sản), BL (tang chế) và EO (việc riêng).
 
-Trong **Đơn nghỉ phép**, bấm **Sửa đơn** để thay đổi đơn của chính mình trước xác nhận đầu tiên. Employee sửa khi đang chờ Supervisor. Supervisor sửa đơn cá nhân khi đang chờ Head. Sau khi có người duyệt, từ chối hoặc hủy đơn thì không thể sửa nữa. Ứng dụng lưu lịch sử chỉnh sửa, kiểm tra lại trùng ngày và cảnh báo theo ca. Nếu người duyệt đã mở bản cũ, họ cần mở lại để xem nội dung mới.
+Trong **Đơn nghỉ phép**, bấm **Sửa đơn** để thay đổi đơn của chính mình trước khi được xử lý. Employee sửa khi đang chờ Supervisor. Supervisor sửa đơn cá nhân khi đang chờ Head. Sau khi có người duyệt, từ chối hoặc hủy đơn thì không thể sửa nữa. Ứng dụng lưu lịch sử chỉnh sửa, kiểm tra lại trùng ngày và cảnh báo theo ca. Nếu người duyệt đã mở bản cũ, họ cần mở lại để xem nội dung mới.
 
-Hai cột **Xác nhận Sup** và **Xác nhận Head** hiển thị kết quả, người xử lý và thời điểm xác nhận. Đơn do Supervisor lập có cột Sup ghi “Không áp dụng”.
+Hai cột **Xác nhận Sup** và **Xác nhận Head** hiển thị kết quả, người xử lý và thời điểm xác nhận. Đơn nhân viên có cột Head ghi “Chỉ xem”. Đơn do Supervisor lập có cột Sup ghi “Không áp dụng”. Lịch sử các quyết định đã có từ bản cũ vẫn được giữ lại.
 
 ## Tổng số giờ nghỉ
 
@@ -59,12 +59,14 @@ Tổng giờ nghỉ bằng số ngày nghỉ hợp lệ nhân thời lượng ca
 
 Khi nâng cấp, dừng ứng dụng và sao lưu thư mục `instance` trước khi thay mã nguồn. Giữ nguyên thư mục này khi chạy lại. Cơ sở dữ liệu được nâng cấp tự động. Đơn cũ dùng ngày gửi làm ngày viết đơn, ngày nghỉ hợp lệ đầu tiên và cuối cùng làm khoảng nghỉ. Kiểm tra lại quy đổi ca theo bảng trên trước khi sử dụng.
 
+Khi khởi động phiên bản duyệt một cấp, ứng dụng tự xử lý các đơn nhân viên đang chờ Head. Nếu thao tác cuối cùng là xác nhận bước 1 của Supervisor, đơn chuyển thành đã duyệt. Nếu thiếu xác nhận hợp lệ, đơn trở về chờ Supervisor. Đơn của Supervisor đang chờ Head và các đơn đã kết thúc giữ nguyên. Quá trình chuyển đổi không gửi thư.
+
 ## Quy tắc duyệt và tính phép
 
-- Employee gửi đơn cho Supervisor cùng nhóm, sau đó Head of Department duyệt cuối. Supervisor xin nghỉ trực tiếp với Head of Department. Head of Department không gửi đơn cho chính mình. Không có vai trò Admin hoặc HR.
-- Người gửi có thể hủy trước khi duyệt cuối. Từ chối phải có lý do. Đơn đã duyệt cuối được khóa. Mục Phê duyệt hiển thị đơn đang chờ bạn ở mọi tháng.
+- Mỗi đơn chỉ cần một người duyệt. Supervisor duyệt hoặc từ chối đơn của Employee cùng nhóm. Head of Department chỉ xem các đơn nhân viên, chỉ duyệt hoặc từ chối đơn do Supervisor gửi. Head of Department không gửi đơn cho chính mình. Không có vai trò Admin hoặc HR.
+- Người gửi có thể hủy khi đơn đang chờ. Từ chối phải có lý do. Đơn đã duyệt được khóa. Mục Phê duyệt hiển thị đơn đang chờ bạn ở mọi tháng.
 - Tính theo ngày trọn vẹn từ thứ Hai tới thứ Bảy, bỏ Chủ nhật và ngày công ty nghỉ. Cho phép nhập bù ngày đã qua. Nghỉ qua năm cần tách đơn. Ứng dụng không đặt hạn mức phép năm cá nhân và không chặn đơn theo số ngày phép đã dùng.
-- **Phép năm đã sử dụng** cộng số ngày AL đã duyệt cuối từ đầu năm đang xem đến hết hôm nay theo giờ Việt Nam. Khi xem năm trước, ứng dụng tính trọn năm đó. Ngày nghỉ trong tương lai chưa tính, kể cả khi đơn đã duyệt. Đơn đang chờ, bị từ chối, đã hủy và các loại phép khác đều không tính. Ví dụ, nếu đã duyệt 3 ngày AL nhưng hôm nay mới là ngày nghỉ đầu tiên thì tổng tăng 1 ngày. Employee và Supervisor xem số cá nhân ở Tổng quan. Head xem số của từng người ở Nhân sự & ca.
+- **Phép năm đã sử dụng** cộng số ngày AL đã duyệt từ đầu năm đang xem đến hết hôm nay theo giờ Việt Nam. Khi xem năm trước, ứng dụng tính trọn năm đó. Ngày nghỉ trong tương lai chưa tính, kể cả khi đơn đã duyệt. Đơn đang chờ, bị từ chối, đã hủy và các loại phép khác đều không tính. Ví dụ, nếu đã duyệt 3 ngày AL nhưng hôm nay mới là ngày nghỉ đầu tiên thì tổng tăng 1 ngày. Employee và Supervisor xem số cá nhân ở Tổng quan. Head xem số của từng người ở Nhân sự & ca.
 - Tính số người đăng ký theo ca, ngày trong toàn bộ phận, gồm đơn đang chờ và đã duyệt. Vượt ngưỡng sẽ cảnh báo khi lập đơn và duyệt, vẫn cho phép tiếp tục. Nhấn ngày trên lịch để xem số lượng. Employee chỉ xem số tổng hợp của ca mình và chi tiết cá nhân. Supervisor chỉ xem thông tin nhân viên trong nhóm và đơn của mình.
 - **Xuất Excel** theo tháng trên màn hình, gồm Tổng hợp, Đơn nghỉ và Theo ngày. Báo cáo lấy toàn bộ dữ liệu trong phạm vi quyền của tháng, không phụ thuộc ô tìm kiếm trên danh sách. Trang Đơn nghỉ hiển thị tổng số giờ nghỉ của cả đơn ngay sau cột Đến ngày. Cột Giờ nghỉ trong tháng, trang Tổng hợp và trang Theo ngày chỉ tính phần thuộc tháng xuất. Giờ trong Excel ở dạng số thập phân, ví dụ 8,5 tương ứng 8 giờ 30 phút. Báo cáo bỏ nội dung lý do và đường dẫn minh chứng.
 - Minh chứng là liên kết HTTPS. Chỉ cấp quyền đọc tài liệu cho người cần xét duyệt.

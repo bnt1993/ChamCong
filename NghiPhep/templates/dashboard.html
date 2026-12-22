@@ -76,7 +76,7 @@
 <div class="content">
 {% for cat,msg in get_flashed_messages(with_categories=true) %}<div role="status" class="alert {{ cat }}">{{ msg }}</div>{% endfor %}
 <div class="row heading">
-<div><h1>{{ nav[page] }}</h1><p>{{ 'Đơn cần bạn xử lý trong tất cả các tháng' if page=='review' else 'Quản lý tài khoản và giới hạn nghỉ theo ca' if page=='team' else 'Tất cả nhóm trong bộ phận' if head else u.team ~ ' · ' ~ u.role ~ (' · Ca ' ~ shifts[u.shift] if not head else '') }}</p></div>
+<div><h1>{{ nav[page] }}</h1><p>{{ ('Đơn của Supervisor trong bộ phận' if head else 'Đơn của nhân viên trong nhóm') if page=='review' else 'Quản lý tài khoản và giới hạn nghỉ theo ca' if page=='team' else 'Tất cả nhóm trong bộ phận' if head else u.team ~ ' · ' ~ u.role ~ (' · Ca ' ~ shifts[u.shift] if not head else '') }}</p></div>
 <div class="tools">
 {% if page not in ['team','review'] %}{{ monthbar() }}<a class="btn {{ 'primary' if head }}" href="/report.xlsx?month={{ month }}">{{ icon('down') }} Xuất Excel</a>{% endif %}
 {% if not head %}<button class="primary" data-open="new">{{ icon('plus') }} Tạo đơn</button>{% endif %}
@@ -94,7 +94,7 @@
 {{ calendar_box() }}
 <div class="stack">
 {% if page=='home' %}
-<section class="panel"><div class="row"><h2>{{ 'Cần phê duyệt' if manager else 'Đơn gần đây' }}</h2><a href="{{ url('review' if manager else 'list') }}">Xem tất cả {{ icon('next') }}</a></div>
+<section class="panel"><div class="row"><h2>{{ 'Đơn Supervisor chờ duyệt' if head else 'Cần phê duyệt' if manager else 'Đơn gần đây' }}</h2><a href="{{ url('review' if manager else 'list') }}">Xem tất cả {{ icon('next') }}</a></div>
 {% for r in (queue if manager else rows)[:4] %}{{ item(r,manager) }}{% else %}<div class="empty">{{ icon('check') }}{{ 'Bạn đã xử lý hết đơn.' if manager else 'Chưa có đơn trong tháng.' }}</div>{% endfor %}
 </section>
 {% endif %}
