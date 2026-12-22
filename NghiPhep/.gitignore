@@ -5,3 +5,6 @@ instance/
 *.sqlite*
 *.xlsx
 .env
+build/
+dist/
+*.spec

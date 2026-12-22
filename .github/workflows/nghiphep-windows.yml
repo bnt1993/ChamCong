@@ -1,0 +1,78 @@
+name: NghiPhep Windows x64
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/nghiphep-windows.yml']
+permissions:
+  contents: read
+concurrency:
+  group: nghiphep-windows
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: NghiPhep
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt "pyinstaller>=6.12,<7"
+      - name: Test leave requests and permissions
+        run: python -m unittest -v test_leave
+      - name: Build standalone executable
+        run: >-
+          python -m PyInstaller --clean --noconfirm --onefile --console --noupx
+          --name NghiPhep --add-data "schema.sql:." --add-data "templates:templates"
+          --add-data "static:static" --hidden-import demo --hidden-import openpyxl app.py
+      - name: Check setup, persistent data, demo, and Excel on Windows
+        run: python smoke_exe.py dist/NghiPhep.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NghiPhep-Windows-x64
+          path: NghiPhep/dist/NghiPhep.exe
+          if-no-files-found: error
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: nghiphep-v1.2.0
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: NghiPhep-Windows-x64
+      - name: Release standalone app and check the downloaded file
+        run: |
+          set -eu
+          sha256sum NghiPhep.exe | tee SHA256SUMS.txt
+          cat > notes.md <<'EOF'
+          **BNT Works · Nghỉ phép 1.2.0 cho Windows 64-bit**
+
+          Tải NghiPhep.exe vào một thư mục có quyền ghi. Mở tệp để khởi động ứng dụng tại http://127.0.0.1:8766. Lần đầu, dùng mã Setup code ở cửa sổ máy chủ để tạo tài khoản Head of Department. Giữ cửa sổ này mở khi sử dụng.
+
+          - Không cần cài Python hoặc Excel. Tệp chưa ký số.
+          - Supervisor duyệt đơn nhân viên. Head chỉ duyệt đơn Supervisor.
+          - Dữ liệu nằm trong instance/leave.db cạnh EXE. Khi nâng cấp, dừng ứng dụng và sao lưu thư mục instance trước. Đặt EXE cạnh thư mục instance hiện có.
+          - Để thử dữ liệu mẫu, chạy NghiPhep.exe --demo --port 8767.
+          EOF
+          gh release create "$TAG" NghiPhep.exe SHA256SUMS.txt --target "$GITHUB_SHA" --latest=false --title "BNT Works - Nghỉ phép 1.2.0 | Windows x64" --notes-file notes.md
+          gh release view "$TAG" --json url,assets,isDraft,targetCommitish
+          gh release download "$TAG" --dir verify --pattern NghiPhep.exe
+          cd verify
+          sha256sum -c ../SHA256SUMS.txt

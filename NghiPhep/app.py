@@ -7,6 +7,7 @@ import secrets
 import smtplib
 import sqlite3
 import ssl
+import sys
 import threading
 import time
 from collections import Counter, defaultdict
@@ -20,6 +21,9 @@ from flask import (Flask, abort, flash, g, jsonify, redirect, render_template,
 from werkzeug.security import check_password_hash, generate_password_hash
 
 ROOT = Path(__file__).resolve().parent
+FROZEN = getattr(sys, 'frozen', False)
+# PyInstaller extracts resources to a temporary folder on each launch.
+DATA_ROOT = Path(sys.executable).resolve().parent if FROZEN else ROOT
 HOD, SUP, EMP = 'Head of Department', 'Supervisor', 'Employee'
 VN = timezone(timedelta(hours=7))
 STATES = dict(sup='Chờ Supervisor', hod='Chờ trưởng bộ phận', approved='Đã duyệt',
@@ -30,7 +34,7 @@ PENDING = ('sup', 'hod')
 # Keep the original database keys so that team assignments, limits and history stay linked.
 SHIFTS = {'A': '1', 'B': '2', 'C': 'HC1', 'D': 'HC2'}
 OPEN = "('sup','hod','approved')"
-app = Flask(__name__)
+app = Flask(__name__, root_path=str(ROOT))
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax',
                   SESSION_COOKIE_SECURE=os.getenv('LEAVE_HTTPS') == '1',
                   PERMANENT_SESSION_LIFETIME=timedelta(hours=8), MAX_CONTENT_LENGTH=32768)
@@ -100,7 +104,7 @@ def migrate_approvals():
 
 
 def init(folder=None, demo=False):
-    folder = Path(folder or ROOT / 'instance')
+    folder = Path(folder or DATA_ROOT / 'instance')
     folder.mkdir(exist_ok=True, parents=True)
     app.config.update(DB=folder / ('demo.db' if demo else 'leave.db'), DEMO=demo,
                       SECRET_KEY=secrets.token_hex(32), SETUP=secrets.token_hex(5))
@@ -679,7 +683,7 @@ if __name__ == '__main__':
     from waitress import serve
     parser = argparse.ArgumentParser()
     parser.add_argument('--demo', action='store_true')
-    parser.add_argument('--open', action='store_true')
+    parser.add_argument('--open', action=argparse.BooleanOptionalAction, default=FROZEN)
     parser.add_argument('--port', type=int, default=8766)
     parser.add_argument('--host', default='127.0.0.1')
     args = parser.parse_args()
@@ -688,6 +692,9 @@ if __name__ == '__main__':
     init(demo=args.demo)
     addr = f'http://127.0.0.1:{args.port}'
     print(addr, flush=True)
+    if FROZEN:
+        print('BNT Works - Nghi phep | Ctrl+C to stop', flush=True)
+        print('Database:', app.config['DB'], flush=True)
     if args.open:
         threading.Timer(1, webbrowser.open, [addr]).start()
     serve(app, host=args.host, port=args.port)

@@ -2,7 +2,16 @@
 
 Web app tiếng Việt cho một bộ phận có nhiều nhóm và bốn ca 1, 2, HC1, HC2. Ca chỉ dùng để tính giờ nghỉ và cảnh báo số người nghỉ cùng ca. Viết bằng Python, Flask, Waitress, SQLite và openpyxl. Quy trình tham khảo [Leave2Day](https://github.com/Nadio75/Leave2Day). Mã và giao diện được viết mới. Ứng dụng chạy độc lập với Chấm công V6 ở thư mục cha, không đọc hoặc thay đổi `chamcong.db`.
 
-## Chạy trên Windows
+## Bản EXE trên Windows 64-bit
+
+Tải [NghiPhep.exe](https://github.com/bnt1993/ChamCong/releases/download/nghiphep-v1.2.0/NghiPhep.exe) vào thư mục có quyền ghi. Bản độc lập chưa ký số, không yêu cầu cài Python hay Excel.
+
+1. Mở NghiPhep.exe và giữ cửa sổ máy chủ mở. Trình duyệt sẽ mở [trang đăng nhập](http://127.0.0.1:8766).
+2. Lần đầu dùng mã cạnh dòng **Setup code** để tạo tài khoản Head of Department. Nếu đang dùng bản Python, hãy dừng bản cũ, sao lưu thư mục `instance`, sau đó đặt EXE cạnh thư mục này để dùng tiếp dữ liệu.
+3. Dữ liệu nằm trong `instance/leave.db` cạnh EXE. Không chạy hai bản cùng lúc trên cùng cơ sở dữ liệu. Đóng bằng Ctrl+C.
+4. Để thử bằng dữ liệu mẫu, mở terminal trong thư mục chứa EXE và chạy `.\NghiPhep.exe --demo --port 8767`. Tùy chọn `--no-open` tắt tự mở trình duyệt.
+
+## Chạy mã nguồn Python trên Windows
 
 Cài Python 3.11 trở lên. Giải nén cả repo rồi mở thư mục **NghiPhep**. Lần đầu cần Internet để cài thư viện. Giữ cửa sổ máy chủ mở khi dùng. Dừng bằng Ctrl+C.
 
