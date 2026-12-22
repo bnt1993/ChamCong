@@ -8,39 +8,52 @@
 </form>
 <form method="post" action="/logout">{{ token() }}<button>{{ icon('logout') }} Đăng xuất</button></form>
 {% endcall %}
-{% if not head %}
-{% call modal('new','Tạo đơn nghỉ phép') %}
-<p>{{ u.name }} · {{ u.team }} · Ca {{ u.shift }}</p>
-<div class="alert">Năm {{ m.year }} còn {{ bal[0] }} ngày phép năm, gồm {{ bal[1] }} ngày đang chờ.</div>
-<form method="post" action="{{ action('apply') }}">{{ form('apply') }}
-<label>Loại nghỉ<select name="kind">{% for k,v in types.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+{% macro leave_form(r=None) %}
+{% set default_date = today if today.month==m.month and today.year==m.year else m %}
+{% set verb = 'revise' if r else 'apply' %}
+<p>{{ u.name }} · {{ u.team }} · Ca {{ shifts[u.shift] }}</p>
+<form method="post" class="leave-form" action="{{ action(verb) }}">{{ form(verb) }}
+{% if r %}<input type="hidden" name="rid" value="{{ r.id }}"><input type="hidden" name="revision" value="{{ r.revision }}">{% endif %}
 <div class="two">
-<label>Từ ngày<input type="date" id="start" required name="start" value="{{ today if today.month==m.month and today.year==m.year else m }}"></label>
-<label>Đến hết ngày<input type="date" id="end" required name="end" value="{{ today if today.month==m.month and today.year==m.year else m }}"></label>
+<label>Ngày viết đơn<input type="date" required name="written_on" value="{{ r.written_on if r else today }}"></label>
+<label>Loại phép<select name="kind">{% for k,v in types.items() %}<option value="{{ k }}" {{ 'selected' if r and r.kind==k }}>{{ k }} · {{ v }}</option>{% endfor %}</select></label>
+<label>Từ ngày<input type="date" required name="start" value="{{ r.start_date if r else default_date }}"></label>
+<label>Đến ngày<input type="date" required name="end" value="{{ r.end_date if r else default_date }}"></label>
 </div>
-<div class="hint" id="estimate" aria-live="polite"></div>
-<label>Lý do<textarea name="reason" required maxlength="600" rows="3" placeholder="Nhập lý do nghỉ phép"></textarea></label>
-<label>Liên kết minh chứng (tùy chọn)<input type="url" name="link" placeholder="https://" maxlength="500"></label>
+<div class="hours-line" aria-live="polite"><span>Tổng số giờ nghỉ</span><strong class="hours-output">—</strong></div>
+<div class="hint estimate" aria-live="polite"></div>
+<label>Lý do xin nghỉ<textarea name="reason" required maxlength="600" rows="3" placeholder="Nhập lý do xin nghỉ">{{ r.reason if r else '' }}</textarea></label>
+<details {{ 'open' if r and r.link }}><summary>Minh chứng (tùy chọn)</summary>
+<label>Liên kết HTTPS<input type="url" name="link" placeholder="https://" maxlength="500" value="{{ r.link if r else '' }}"></label></details>
 <small>{{ 'Supervisor → ' if u.role==EMP }}Head of Department · Trừ Chủ nhật và ngày công ty nghỉ</small>
-<button class="primary">{{ icon('plane') }} Gửi đơn</button></form>
-{% endcall %}
+<button class="primary">{{ icon('check' if r else 'plane') }} {{ 'Lưu thay đổi' if r else 'Gửi đơn' }}</button>
+</form>
+{% endmacro %}
+{% if not head %}
+{% call modal('new','Tạo đơn nghỉ phép') %}{{ leave_form() }}{% endcall %}
 {% endif %}
 {% for r in (rows+queue)|unique(attribute='id') %}
+{% if r.editable %}
+{% call modal('edit' ~ r.id,'Chỉnh sửa đơn #' ~ r.id) %}{{ leave_form(r) }}{% endcall %}
+{% endif %}
 {% call modal('r' ~ r.id,'Đơn nghỉ #' ~ r.id) %}
-<div class="row detail"><div><h3>{{ r.name }}</h3><p>{{ r.code }} · {{ r.team }} · Ca {{ r.shift }}</p></div><span class="badge {{ r.state }}">{{ states[r.state] }}</span></div>
-<div class="alert">{{ types[r.kind] }} · {{ r.days|length }} ngày<br>{{ r.days[0]|vn }}{% if r.days|length>1 %} – {{ r.days[-1]|vn }}{% endif %}</div>
-{% if r.busy %}<div class="alert error">Ca {{ r.shift }} vượt ngưỡng nghỉ (gồm đơn chờ) · {{ r.busy|join(', ') }}</div>{% endif %}
+<div class="row detail"><div><h3>{{ r.name }}</h3><p>{{ r.code }} · {{ r.team }} · Ca {{ shifts[r.shift] }}</p></div><span class="badge {{ r.state }}">{{ states[r.state] }}</span></div>
+<div class="alert"><b>{{ r.kind }} · {{ types[r.kind] }}</b> · {{ r.days|length }} ngày
+<br>Tổng số giờ nghỉ <b>{{ r.total_minutes|duration }}</b> · {{ r.daily_minutes|duration }}/ca
+<br>Ngày viết đơn {{ r.written_on|vn }}<br>Từ {{ r.start_date|vn }} đến {{ r.end_date|vn }}</div>
+{% if r.busy %}<div class="alert error">Ca {{ shifts[r.shift] }} vượt ngưỡng nghỉ (gồm đơn chờ) · {{ r.busy|join(', ') }}</div>{% endif %}
 <h4>Lý do</h4><p>{{ r.reason }}</p>
 {% if r.link %}<a href="{{ r.link }}" rel="noopener noreferrer" target="_blank">Mở minh chứng ↗</a>{% endif %}
 <h4>Lịch sử xử lý</h4>
 {% for e in r.history %}<div class="event"><b>{{ e.action }}</b> · {{ e.name }}<small>{{ e.at }}</small>{% if e.note %}<p>{{ e.note }}</p>{% endif %}</div>{% endfor %}
 {% if r.act %}
-<form method="post" action="{{ action('approve') }}">{{ form('approve') }}<input type="hidden" name="rid" value="{{ r.id }}">
+<form method="post" action="{{ action('approve') }}">{{ form('approve') }}<input type="hidden" name="rid" value="{{ r.id }}"><input type="hidden" name="revision" value="{{ r.revision }}">
 <label>Nhận xét<textarea name="note" maxlength="400" placeholder="Bắt buộc nếu từ chối" rows="2"></textarea></label>
 <div class="tools"><button class="danger" formaction="{{ action('reject') }}" data-reject>Từ chối</button><button class="primary">{{ icon('check') }} {{ 'Duyệt cuối' if head else 'Duyệt và chuyển tiếp' }}</button></div>
 </form>
 {% elif r.uid==u.id and r.state in pending %}
-<form method="post" action="{{ action('cancel') }}" data-cancel>{{ form('cancel') }}<input type="hidden" name="rid" value="{{ r.id }}"><button class="danger">Hủy đơn này</button></form>
+<form method="post" action="{{ action('cancel') }}" data-cancel>{{ form('cancel') }}<input type="hidden" name="rid" value="{{ r.id }}"><input type="hidden" name="revision" value="{{ r.revision }}">
+<div class="tools">{% if r.editable %}<button type="button" class="primary" data-open="edit{{ r.id }}">Chỉnh sửa đơn</button>{% endif %}<button class="danger">Hủy đơn này</button></div></form>
 {% endif %}
 {% endcall %}
 {% endfor %}

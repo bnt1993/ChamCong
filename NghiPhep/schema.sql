@@ -11,7 +11,10 @@ CREATE TABLE IF NOT EXISTS requests(
  team TEXT NOT NULL, shift TEXT NOT NULL, kind TEXT NOT NULL,
  reason TEXT NOT NULL, link TEXT NOT NULL,
  state TEXT NOT NULL CHECK(state IN ('sup','hod','approved','rejected','cancelled')),
- created TEXT NOT NULL
+ created TEXT NOT NULL,
+ written_on TEXT NOT NULL, start_date TEXT NOT NULL, end_date TEXT NOT NULL,
+ revision INTEGER NOT NULL DEFAULT 0,
+ daily_minutes INTEGER NOT NULL CHECK(daily_minutes BETWEEN 1 AND 1440)
 );
 CREATE TABLE IF NOT EXISTS days(
  rid INTEGER NOT NULL REFERENCES requests, day TEXT NOT NULL, PRIMARY KEY(rid,day)
@@ -24,3 +27,8 @@ CREATE TABLE IF NOT EXISTS events(
 CREATE TABLE IF NOT EXISTS limits(shift TEXT PRIMARY KEY, cap INTEGER NOT NULL CHECK(cap>=0));
 INSERT OR IGNORE INTO limits VALUES ('A',2),('B',2),('C',2),('D',2);
 CREATE TABLE IF NOT EXISTS holidays(day TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS shift_duration(
+ shift TEXT PRIMARY KEY REFERENCES limits(shift),
+ minutes INTEGER NOT NULL CHECK(minutes BETWEEN 1 AND 1440)
+);
+INSERT OR IGNORE INTO shift_duration VALUES ('A',510),('B',510),('C',510),('D',570);

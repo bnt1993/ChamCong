@@ -1,0 +1,30 @@
+{% macro decision(value) %}
+{% set parts = value.split(' · ') %}
+<span class="decision {{ 'yes' if parts[0]=='Đã duyệt' else 'no' if parts[0]=='Từ chối' else 'waiting' if parts[0]=='Chờ duyệt' }}">{{ parts[0] }}</span>
+{% if parts|length>1 %}<small>{{ parts[1:-1]|join(' · ') }}<br>{{ parts[-1] }}</small>{% endif %}
+{% endmacro %}
+<div class="table-wrap">
+<table class="leave-table">
+<thead><tr><th>Đơn nghỉ</th><th>Ngày viết đơn</th><th>Từ ngày</th><th>Đến ngày</th><th class="hours-heading">Tổng số giờ nghỉ</th><th>Loại</th><th>Lý do xin nghỉ</th><th>Xác nhận Sup</th><th>Xác nhận Head</th><th>Thao tác</th></tr></thead>
+<tbody id="results">
+{% for r in (queue if page=='review' else rows) %}
+<tr data-state="{{ r.state }}" data-shift="{{ r.shift }}" data-search="#{{ r.id }} {{ r.name }} {{ r.code }} {{ r.team }} {{ r.kind }} {{ types[r.kind] }}">
+<td aria-label="Đơn nghỉ"><button type="button" class="view-request" data-open="r{{ r.id }}">#{{ r.id }} · {{ r.name if manager else r.code }}</button>
+<small>{{ r.team }} · Ca {{ shifts[r.shift] }}</small>
+{% if r.state in ('cancelled','rejected') %}<small class="danger">{{ states[r.state] }}</small>{% endif %}
+{% if r.busy %}<small class="danger">Vượt ngưỡng</small>{% endif %}</td>
+<td data-label="Ngày viết đơn">{{ r.written_on|vn }}</td>
+<td data-label="Từ ngày">{{ r.start_date|vn }}</td>
+<td data-label="Đến ngày">{{ r.end_date|vn }}<small>{{ r.days|length }} ngày</small></td>
+<td data-label="Tổng số giờ nghỉ"><b class="duration">{{ r.total_minutes|duration }}</b></td>
+<td data-label="Loại phép"><b title="{{ types[r.kind] }}">{{ r.kind }}</b></td>
+<td data-label="Lý do xin nghỉ"><span class="reason" title="{{ r.reason }}">{{ r.reason }}</span></td>
+<td data-label="Xác nhận Sup">{{ decision(r.sup_confirmation) }}</td>
+<td data-label="Xác nhận Head">{{ decision(r.head_confirmation) }}</td>
+<td><button data-open="r{{ r.id }}" class="view-request">{{ 'Xét duyệt' if r.act else 'Chi tiết' }}</button>
+{% if r.editable %}<button data-open="edit{{ r.id }}" class="edit-request">Sửa đơn</button>{% endif %}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>

@@ -18,8 +18,8 @@
 {% macro item(r, compact=False) %}
 <button type="button" class="request {{ 'compact' if compact }}" data-open="r{{ r.id }}" data-state="{{ r.state }}" data-shift="{{ r.shift }}" data-search="{{ r.name }} {{ r.code }} {{ r.team }} {{ types[r.kind] }}">
 {% if manager %}{{ avatar(r.name) }}{% endif %}
-<span class="grow"><b>{{ r.name if manager else types[r.kind] }}</b><small>{{ types[r.kind] if manager else 'Đơn #' ~ r.id }} · Ca {{ r.shift }}{% if not compact %} · {{ r.team }}{% endif %}</small></span>
-<span class="range">{{ r.days[0][8:] }}/{{ r.days[0][5:7] }}{% if r.days|length>1 %} – {{ r.days[-1][8:] }}/{{ r.days[-1][5:7] }}{% endif %}<small>{{ r.days|length }} ngày</small></span>
+<span class="grow"><b>{{ r.name if manager else types[r.kind] }}</b><small>{{ r.kind }} · {{ types[r.kind] if manager else 'Đơn #' ~ r.id }} · Ca {{ shifts[r.shift] }}{% if not compact %} · {{ r.team }}{% endif %}</small></span>
+<span class="range">{{ r.start_date[8:] }}/{{ r.start_date[5:7] }}{% if r.start_date!=r.end_date %} – {{ r.end_date[8:] }}/{{ r.end_date[5:7] }}{% endif %}<small>{{ r.days|length }} ngày</small></span>
 {% if r.busy %}<span class="danger" title="Vượt ngưỡng">{{ icon('warn') }}</span>{% endif %}
 {% if not compact %}<span class="badge {{ r.state }}">{{ states[r.state] }}</span>{% endif %}{{ icon('next') }}
 </button>
@@ -41,7 +41,7 @@
 {% for d, group in by_day.items() if d.startswith(month) and (group or d not in holidays) %}
 {% call modal('d' ~ d,'Ngày ' ~ d|vn) %}
 <p>Đăng ký nghỉ trong bộ phận / giới hạn theo ca</p>
-<div class="limits">{% for s in shifts if manager or s==u.shift %}<div><small>Ca {{ s }}</small><b class="{{ 'danger' if loads[d,s]>limit[s] }}">{{ loads[d,s] }}/{{ limit[s] }}</b></div>{% endfor %}</div>
+<div class="limits">{% for s in shifts if manager or s==u.shift %}<div><small>Ca {{ shifts[s] }}</small><b class="{{ 'danger' if loads[d,s]>limit[s] }}">{{ loads[d,s] }}/{{ limit[s] }}</b></div>{% endfor %}</div>
 <p>{{ 'Đơn trong bộ phận' if head else 'Đơn trong nhóm' if manager else 'Đơn của bạn' }}</p>
 {% for r in group %}{{ item(r) }}{% else %}<p>Chưa có đơn.</p>{% endfor %}
 {% if not head %}<button class="primary" data-open="new" data-date="{{ d }}">{{ icon('plus') }} Tạo đơn ngày này</button>{% endif %}{% endcall %}
@@ -54,7 +54,7 @@
 <label>Vai trò<select name="role"><option>Employee</option><option>Supervisor</option></select></label>{% else %}
 <input type="hidden" name="uid" value="{{ person.id }}"><label class="toggle"><input type="checkbox" name="active" {{ 'checked' if person.active }}> Đang hoạt động</label>{% endif %}
 <label>Nhóm<input required name="team" maxlength="60" list="teams" value="{{ person.team if person else '' }}"></label>
-<label>Ca<select name="shift">{% for s in shifts %}<option {{ 'selected' if person and s==person.shift }}>{{ s }}</option>{% endfor %}</select></label>
+<label>Ca<select name="shift">{% for s in shifts %}<option value="{{ s }}" {{ 'selected' if person and s==person.shift }}>Ca {{ shifts[s] }}</option>{% endfor %}</select></label>
 <label>Ngày phép mỗi năm<input type="number" required min="0" max="366" name="quota" value="{{ person.quota if person else 12 }}"></label>
 </div>
 <label>Email nhận thông báo (tùy chọn)<input name="email" type="email" value="{{ person.email if person else '' }}"></label>
@@ -77,7 +77,7 @@
 <div class="content">
 {% for cat,msg in get_flashed_messages(with_categories=true) %}<div role="status" class="alert {{ cat }}">{{ msg }}</div>{% endfor %}
 <div class="row heading">
-<div><h1>{{ nav[page] }}</h1><p>{{ 'Đơn cần bạn xử lý trong tất cả các tháng' if page=='review' else 'Quản lý tài khoản và giới hạn nghỉ theo ca' if page=='team' else 'Tất cả nhóm trong bộ phận' if head else u.team ~ ' · ' ~ u.role ~ (' · Ca ' ~ u.shift if not head else '') }}</p></div>
+<div><h1>{{ nav[page] }}</h1><p>{{ 'Đơn cần bạn xử lý trong tất cả các tháng' if page=='review' else 'Quản lý tài khoản và giới hạn nghỉ theo ca' if page=='team' else 'Tất cả nhóm trong bộ phận' if head else u.team ~ ' · ' ~ u.role ~ (' · Ca ' ~ shifts[u.shift] if not head else '') }}</p></div>
 <div class="tools">
 {% if page not in ['team','review'] %}{{ monthbar() }}<a class="btn {{ 'primary' if head }}" href="/report.xlsx?month={{ month }}">{{ icon('down') }} Xuất Excel</a>{% endif %}
 {% if not head %}<button class="primary" data-open="new">{{ icon('plus') }} Tạo đơn</button>{% endif %}
@@ -100,16 +100,16 @@
 </section>
 {% endif %}
 <section class="panel"><div class="row"><h2>Giới hạn nghỉ theo ca</h2>{{ icon('team') }}</div>
-<div class="limits">{% for s in shifts %}<div><small>Ca {{ s }}</small><b>{{ limit[s] }}</b></div>{% endfor %}</div>
+<div class="limits">{% for s in shifts %}<div><small>Ca {{ shifts[s] }}</small><b>{{ limit[s] }}</b></div>{% endfor %}</div>
 <p>Tính theo người mỗi ngày, gồm cả đơn đang chờ.</p>
-{% for d,s in warnings %}<button class="warning" data-open="d{{ d }}">{{ icon('warn') }} {{ d|vn }} · Ca {{ s }} <b>{{ loads[d,s] }}/{{ limit[s] }} người</b></button>{% endfor %}
+{% for d,s in warnings %}<button class="warning" data-open="d{{ d }}">{{ icon('warn') }} {{ d|vn }} · Ca {{ shifts[s] }} <b>{{ loads[d,s] }}/{{ limit[s] }} người</b></button>{% endfor %}
 </section></div></div>
 {% elif page in ['list','review'] %}
 <section class="panel">
 <div class="filters"><input id="filter" placeholder="Tìm tên, mã, nhóm, loại nghỉ…" aria-label="Tìm đơn">
-<select id="filter-shift" aria-label="Lọc ca"><option value="">Tất cả ca</option>{% for s in shifts %}<option value="{{ s }}">Ca {{ s }}</option>{% endfor %}</select>
+<select id="filter-shift" aria-label="Lọc ca"><option value="">Tất cả ca</option>{% for s in shifts %}<option value="{{ s }}">Ca {{ shifts[s] }}</option>{% endfor %}</select>
 <select id="filter-state" aria-label="Lọc trạng thái"><option value="">Tất cả trạng thái</option>{% for k,v in states.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
-<div id="results">{% for r in (queue if page=='review' else rows) %}{{ item(r) }}{% endfor %}</div>
+{% include 'requests.html' %}
 <div class="empty" id="none" hidden>{{ icon('list') }}Không có đơn phù hợp.</div>
 </section>
 {% elif page=='team' %}
@@ -117,11 +117,21 @@
 <section class="panel"><h2>Danh sách nhân sự</h2><p>Tạo Supervisor trước, sau đó thêm nhân viên có cùng tên nhóm.</p>
 <datalist id="teams">{% for team in people|map(attribute='team')|unique %}<option value="{{ team }}">{% endfor %}</datalist>
 {% for person in people %}
-<button class="request" data-open="p{{ person.id }}">{{ avatar(person.name) }}<span class="grow"><b>{{ person.name }}</b><small>{{ person.code }} · {{ person.role }}</small></span><span>{{ person.team }}<small>Ca {{ person.shift }} · {{ person.quota }} ngày/năm</small></span>{% if not person.active %}Đã khóa{% endif %}{{ icon('next') }}</button>
+<button class="request" data-open="p{{ person.id }}">{{ avatar(person.name) }}<span class="grow"><b>{{ person.name }}</b><small>{{ person.code }} · {{ person.role }}</small></span><span>{{ person.team }}<small>Ca {{ shifts[person.shift] }} · {{ person.quota }} ngày/năm</small></span>{% if not person.active %}Đã khóa{% endif %}{{ icon('next') }}</button>
 {% call modal('p' ~ person.id,person.code ~ ' · ' ~ person.role) %}<form method="post" action="{{ action('edit') }}">{{ form('edit') }}{{ user_fields(person) }}</form>{% endcall %}
 {% else %}<div class="empty">Chưa có tài khoản nhân viên.</div>{% endfor %}</section>
 <div class="stack"><section class="panel"><h2>Giới hạn nghỉ theo ca</h2><p>Cảnh báo khi số người nghỉ vượt mức này.</p>
-<form method="post" action="{{ action('limits') }}">{{ form('limits') }}<div class="two">{% for s in shifts %}<label>Ca {{ s }}<input required type="number" name="{{ s }}" min="0" max="9999" value="{{ limit[s] }}"></label>{% endfor %}</div><button class="primary">Lưu giới hạn</button></form></section>
+<form method="post" action="{{ action('limits') }}">{{ form('limits') }}<div class="two">{% for s in shifts %}<label>Ca {{ shifts[s] }}<input required type="number" name="{{ s }}" min="0" max="9999" value="{{ limit[s] }}"></label>{% endfor %}</div><button class="primary">Lưu giới hạn</button></form></section>
+<section class="panel"><h2>Thời lượng nghỉ mỗi ca</h2>
+<p>Mỗi ngày nghỉ trọn ca được tính theo số giờ và phút dưới đây. Thay đổi áp dụng cho đơn mới.</p>
+<form method="post" action="{{ action('hours') }}">{{ form('hours') }}
+{% for s in shifts %}
+<div class="shift-line"><b>Ca {{ shifts[s] }}</b>
+<label>Giờ<input type="number" name="hours_{{ s }}" required min="0" max="24" value="{{ shift_minutes[s] // 60 }}"></label>
+<label>Phút<input type="number" name="minutes_{{ s }}" required min="0" max="59" value="{{ shift_minutes[s] % 60 }}"></label></div>
+{% endfor %}
+<button class="primary">Lưu thời lượng</button>
+</form></section>
 <section class="panel"><h2>Ngày công ty nghỉ</h2><p>Chủ nhật luôn được loại khỏi đơn nghỉ.</p>
 <form method="post" action="{{ action('holiday') }}">{{ form('holiday') }}<label>Ngày nghỉ bổ sung<input type="date" required name="day"></label><button>Thêm hoặc bỏ ngày</button></form>
 {% for d in holidays %}<small>{{ d|vn }}</small>{% endfor %}</section></div></div>

@@ -1,6 +1,6 @@
 # BNT Works · Nghỉ phép
 
-Web app tiếng Việt cho một bộ phận có nhiều nhóm và bốn ca A, B, C, D. Viết bằng Python, Flask, Waitress, SQLite và openpyxl. Quy trình tham khảo [Leave2Day](https://github.com/Nadio75/Leave2Day). Mã và giao diện được viết mới. Ứng dụng chạy độc lập với Chấm công V6 ở thư mục cha, không đọc hoặc thay đổi `chamcong.db`.
+Web app tiếng Việt cho một bộ phận có nhiều nhóm và bốn ca 1, 2, HC1, HC2. Ca chỉ dùng để tính giờ nghỉ và cảnh báo số người nghỉ cùng ca. Viết bằng Python, Flask, Waitress, SQLite và openpyxl. Quy trình tham khảo [Leave2Day](https://github.com/Nadio75/Leave2Day). Mã và giao diện được viết mới. Ứng dụng chạy độc lập với Chấm công V6 ở thư mục cha, không đọc hoặc thay đổi `chamcong.db`.
 
 ## Chạy trên Windows
 
@@ -34,9 +34,30 @@ Chạy `python app.py --open` để dùng dữ liệu riêng. Chạy `python -m 
 ## Thiết lập cho bộ phận
 
 1. Head of Department mở **Nhân sự & ca**, thêm Supervisor trước, sau đó thêm Employee. Chọn đúng tên nhóm từ gợi ý. Tên nhóm phải khớp. Mọi Supervisor cùng nhóm đều có thể xử lý đơn của nhóm đó. Chỉ cần một Supervisor duyệt.
-2. Gán ca A/B/C/D và hạn mức phép năm theo người. Mẫu nhập gợi ý 12 ngày, có thể đổi. Mỗi người có một ca cố định. Ca và nhóm được lưu theo thời điểm gửi đơn. Chuyển ca, chuyển nhóm hoặc khóa tài khoản được chặn khi còn đơn đang chờ hoặc nghỉ đã duyệt chưa kết thúc. Quyền xem đơn cũ của Supervisor dựa trên nhóm lúc nộp.
+2. Gán ca 1, 2, HC1 hoặc HC2 và hạn mức phép năm theo người. Mẫu nhập gợi ý 12 ngày, có thể đổi. Mỗi người có một ca cố định. Ca và nhóm được lưu theo thời điểm gửi đơn. Chuyển ca, chuyển nhóm hoặc khóa tài khoản được chặn khi còn đơn đang chờ hoặc nghỉ đã duyệt chưa kết thúc. Quyền xem đơn cũ của Supervisor dựa trên nhóm lúc nộp.
 3. Đặt ngưỡng nghỉ mỗi ca cho cả bộ phận, mặc định 2 người/ngày. Chọn ngày công ty nghỉ trước khi nhân viên gửi đơn. Nhập lại ngày để bỏ ngày nghỉ. Không tính lại đơn cũ.
 4. Đăng ký email khi tạo tài khoản nếu dùng thông báo. Người dùng có thể thay email khi đổi mật khẩu. Head of Department có thể đặt lại mật khẩu cho hai vai trò còn lại.
+
+## Tạo và sửa đơn
+
+Chọn **Tạo đơn**, kiểm tra **Ngày viết đơn** (mặc định hôm nay theo giờ Việt Nam), chọn **Từ ngày**, **Đến ngày**, mã phép và điền lý do. Có thể chọn ngày viết khác mà vẫn giữ nguyên thời điểm gửi thực tế. Các mã gồm AL (phép năm), SL (nghỉ ốm), UL (không lương), MAT (thai sản), BL (tang chế) và EO (việc riêng).
+
+Trong **Đơn nghỉ phép**, bấm **Sửa đơn** để thay đổi đơn của chính mình trước xác nhận đầu tiên. Employee sửa khi đang chờ Supervisor. Supervisor sửa đơn cá nhân khi đang chờ Head. Sau khi có người duyệt, từ chối hoặc hủy đơn thì không thể sửa nữa. Ứng dụng lưu lịch sử chỉnh sửa, kiểm tra lại số dư, trùng ngày và cảnh báo theo ca. Nếu người duyệt đã mở bản cũ, họ cần mở lại để xem nội dung mới.
+
+Hai cột **Xác nhận Sup** và **Xác nhận Head** hiển thị kết quả, người xử lý và thời điểm xác nhận. Đơn do Supervisor lập có cột Sup ghi “Không áp dụng”.
+
+## Tổng số giờ nghỉ
+
+| Ca | Mã lưu trước đây | Giờ nghỉ trọn ngày | Hai ngày |
+| --- | --- | --- | --- |
+| 1 | A | 8 giờ 30 phút | 17 giờ |
+| 2 | B | 8 giờ 30 phút | 17 giờ |
+| HC1 | C | 8 giờ 30 phút | 17 giờ |
+| HC2 | D | 9 giờ 30 phút | 19 giờ |
+
+Tổng giờ nghỉ bằng số ngày nghỉ hợp lệ nhân thời lượng ca. Ứng dụng tự tính khi thay đổi ngày và lưu theo phút. Head of Department có thể điều chỉnh thời lượng tại **Nhân sự & ca** cho đơn mới. Các đơn đã gửi giữ thời lượng lúc tạo, kể cả khi sửa khoảng nghỉ. Thời lượng ca không được lấy từ V6.
+
+Khi nâng cấp, dừng ứng dụng và sao lưu thư mục `instance` trước khi thay mã nguồn. Giữ nguyên thư mục này khi chạy lại. Cơ sở dữ liệu được nâng cấp tự động. Đơn cũ dùng ngày gửi làm ngày viết đơn, ngày nghỉ hợp lệ đầu tiên và cuối cùng làm khoảng nghỉ. Kiểm tra lại quy đổi ca theo bảng trên trước khi sử dụng.
 
 ## Quy tắc duyệt và tính phép
 
@@ -44,7 +65,7 @@ Chạy `python app.py --open` để dùng dữ liệu riêng. Chạy `python -m 
 - Người gửi có thể hủy trước khi duyệt cuối. Từ chối phải có lý do. Đơn đã duyệt cuối được khóa. Mục Phê duyệt hiển thị đơn đang chờ bạn ở mọi tháng.
 - Tính theo ngày trọn vẹn từ thứ Hai tới thứ Bảy, bỏ Chủ nhật và ngày công ty nghỉ. Cho phép nhập bù ngày đã qua. Nghỉ qua năm cần tách đơn. Hạn mức được áp dụng cho từng năm, không chuyển phép tồn. Chỉ phép năm (AL) trừ số dư sau khi duyệt cuối. Đơn AL đang chờ giữ chỗ để tránh đăng ký vượt hạn mức. Các loại khác chỉ được ghi nhận.
 - Tính số người đăng ký theo ca, ngày trong toàn bộ phận, gồm đơn đang chờ và đã duyệt. Vượt ngưỡng sẽ cảnh báo khi lập đơn và duyệt, vẫn cho phép tiếp tục. Nhấn ngày trên lịch để xem số lượng. Employee chỉ xem số tổng hợp của ca mình và chi tiết cá nhân. Supervisor chỉ xem thông tin nhân viên trong nhóm và đơn của mình.
-- **Xuất Excel** theo tháng trên màn hình, gồm Tổng hợp, Đơn nghỉ và Theo ngày. Báo cáo lấy toàn bộ dữ liệu trong phạm vi quyền của tháng, không phụ thuộc ô tìm kiếm trên danh sách. Đơn qua tháng chỉ tính ngày thuộc tháng xuất. Báo cáo bỏ nội dung lý do và đường dẫn minh chứng.
+- **Xuất Excel** theo tháng trên màn hình, gồm Tổng hợp, Đơn nghỉ và Theo ngày. Báo cáo lấy toàn bộ dữ liệu trong phạm vi quyền của tháng, không phụ thuộc ô tìm kiếm trên danh sách. Trang Đơn nghỉ hiển thị tổng số giờ nghỉ của cả đơn ngay sau cột Đến ngày. Cột Giờ nghỉ trong tháng, trang Tổng hợp và trang Theo ngày chỉ tính phần thuộc tháng xuất. Giờ trong Excel ở dạng số thập phân, ví dụ 8,5 tương ứng 8 giờ 30 phút. Báo cáo bỏ nội dung lý do và đường dẫn minh chứng.
 - Minh chứng là liên kết HTTPS. Chỉ cấp quyền đọc tài liệu cho người cần xét duyệt.
 
 ## Vận hành

@@ -27,7 +27,8 @@ STATES = dict(sup='Chờ Supervisor', hod='Chờ trưởng bộ phận', approve
 TYPES = dict(AL='Phép năm', SL='Nghỉ ốm', UL='Không lương', MAT='Thai sản',
              BL='Tang chế', EO='Việc riêng')
 PENDING = ('sup', 'hod')
-SHIFTS = 'ABCD'
+# Keep the original database keys so that team assignments, limits and history stay linked.
+SHIFTS = {'A': '1', 'B': '2', 'C': 'HC1', 'D': 'HC2'}
 OPEN = "('sup','hod','approved')"
 app = Flask(__name__)
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax',
@@ -66,6 +67,24 @@ def one(query, *args):
     return sql(query, *args).fetchone()
 
 
+def migrate_requests():
+    # V1 stored the submission clock and billable days, not the original range.
+    columns = {c['name'] for c in sql('PRAGMA table_info(requests)')}
+    if 'daily_minutes' not in columns:
+        sql('ALTER TABLE requests ADD COLUMN daily_minutes INTEGER')
+        sql('''UPDATE requests SET daily_minutes=(SELECT minutes FROM shift_duration
+               WHERE shift=requests.shift)''')
+    if 'written_on' in columns:
+        return
+    for name in ('written_on', 'start_date', 'end_date'):
+        sql(f"ALTER TABLE requests ADD COLUMN {name} TEXT NOT NULL DEFAULT ''")
+    sql("ALTER TABLE requests ADD COLUMN revision INTEGER NOT NULL DEFAULT 0")
+    sql("""UPDATE requests SET
+              written_on=substr(created,7,4)||'-'||substr(created,4,2)||'-'||substr(created,1,2),
+              start_date=(SELECT MIN(day) FROM days WHERE rid=requests.id),
+              end_date=(SELECT MAX(day) FROM days WHERE rid=requests.id)""")
+
+
 def init(folder=None, demo=False):
     folder = Path(folder or ROOT / 'instance')
     folder.mkdir(exist_ok=True, parents=True)
@@ -73,6 +92,8 @@ def init(folder=None, demo=False):
                       SECRET_KEY=secrets.token_hex(32), SETUP=secrets.token_hex(5))
     with app.app_context(), db():
         db().executescript((ROOT / 'schema.sql').read_text(encoding='utf-8'))
+        db().execute('BEGIN IMMEDIATE')
+        migrate_requests()
         if not one('SELECT 1 FROM users'):
             if demo:
                 from demo import seed
@@ -218,6 +239,39 @@ def can_act(row):
         or (row['state'] == 'hod' and u['role'] == HOD))
 
 
+def can_edit(row):
+    u = g.user
+    return row['uid'] == u['id'] and (
+        (u['role'] == EMP and row['state'] == 'sup') or
+        (u['role'] == SUP and row['state'] == 'hod'))
+
+
+def editable_request(rid):
+    row = one('SELECT * FROM requests WHERE id=? AND uid=?', rid, g.user['id'])
+    if not row:
+        abort(404)
+    check(can_edit(row), 'Đơn đã được xử lý, không thể chỉnh sửa.')
+    return row
+
+
+def current_revision(row):
+    # A stale approval screen must not approve changes it never displayed.
+    value = request.form.get('revision', '0')
+    check(value == str(row['revision']), 'Nội dung đơn đã thay đổi. Hãy mở lại đơn trước khi xử lý.')
+
+
+def confirmation(r, role):
+    if role == SUP and r['owner_role'] == SUP:
+        return 'Không áp dụng'
+    for e in reversed(r['history']):
+        if e['role'] == role and e['action'] in ('Duyệt bước 1', 'Duyệt cuối', 'Từ chối'):
+            result = 'Từ chối' if e['action'] == 'Từ chối' else 'Đã duyệt'
+            return f"{result} · {e['name']} · {e['at']}"
+    if r['state'] == ('sup' if role == SUP else 'hod'):
+        return 'Chờ duyệt'
+    return 'Chưa đến lượt' if r['state'] == 'sup' else '—'
+
+
 def records(month=None, queue=False):
     cond, args = scope()
     if month:
@@ -226,33 +280,47 @@ def records(month=None, queue=False):
     if queue:
         cond += ' AND r.state=? AND r.uid<>?'
         args += ('hod' if g.user['role'] == HOD else 'sup', g.user['id'])
-    rows = [dict(r) for r in sql(f"""SELECT r.*,u.name,u.code FROM requests r
+    rows = [dict(r) for r in sql(f"""SELECT r.*,u.name,u.code,u.role AS owner_role FROM requests r
         JOIN users u ON u.id=r.uid WHERE {cond} ORDER BY r.id DESC""", *args)]
     for r in rows:
         r['days'] = [d[0] for d in sql('SELECT day FROM days WHERE rid=? ORDER BY day', r['id'])]
-        r['history'] = sql('SELECT e.*,u.name FROM events e JOIN users u ON u.id=e.actor WHERE rid=? ORDER BY e.id', r['id']).fetchall()
+        r['history'] = sql('SELECT e.*,u.name,u.role FROM events e JOIN users u ON u.id=e.actor WHERE rid=? ORDER BY e.id', r['id']).fetchall()
+        r['total_minutes'] = len(r['days']) * r['daily_minutes']
         r['act'] = can_act(r)
+        r['editable'] = can_edit(r)
+        r['sup_confirmation'] = confirmation(r, SUP)
+        r['head_confirmation'] = confirmation(r, HOD)
     return rows
 
 
-def balance(user, year):
+def balance(user, year, exclude=0):
     used = Counter()
     for r in sql(f"""SELECT r.state,COUNT(*) n FROM requests r JOIN days d ON d.rid=r.id
-                     WHERE r.uid=? AND r.kind='AL' AND d.day LIKE ? AND r.state IN {OPEN}
-                     GROUP BY r.state""", user['id'], f'{year}-%'):
+                     WHERE r.uid=? AND r.id<>? AND r.kind='AL' AND d.day LIKE ? AND r.state IN {OPEN}
+                     GROUP BY r.state""", user['id'], exclude, f'{year}-%'):
         used[r['state']] = r['n']
     return user['quota'] - used['approved'], used['sup'] + used['hod']
 
 
-def workload(start, end):
+def workload(start, end, exclude=0):
     # Only aggregate counts leave a team's scope, never names or reasons.
     return Counter({(r[0], r[1]): r[2] for r in sql(f"""SELECT d.day,r.shift,COUNT(DISTINCT r.uid)
-           FROM days d JOIN requests r ON d.rid=r.id WHERE r.state IN {OPEN} AND d.day BETWEEN ? AND ?
-           GROUP BY d.day,r.shift""", str(start), str(end))})
+           FROM days d JOIN requests r ON d.rid=r.id WHERE r.state IN {OPEN} AND r.id<>? AND d.day BETWEEN ? AND ?
+           GROUP BY d.day,r.shift""", exclude, str(start), str(end))})
 
 
 def caps():
     return dict(sql('SELECT shift,cap FROM limits'))
+
+
+def shift_lengths():
+    return dict(sql('SELECT shift, minutes FROM shift_duration'))
+
+
+@app.template_filter('duration')
+def duration(minutes):
+    hours, extra = divmod(minutes, 60)
+    return f'{hours} giờ {extra:02} phút' if extra else f'{hours} giờ'
 
 
 def workdays(start, end):
@@ -269,13 +337,18 @@ def preview():
     if g.user['role'] == HOD:
         abort(403)
     try:
+        rid = request.args.get('rid', 0, type=int)
+        minutes = (editable_request(rid)['daily_minutes'] if rid
+                   else shift_lengths()[g.user['shift']])
         days = workdays(parse_day(request.args.get('start', '')), parse_day(request.args.get('end', '')))
     except ValueError as e:
         return jsonify(error=str(e))
     shift = g.user['shift']
-    load = workload(days[0], days[-1])
+    load = workload(days[0], days[-1], rid)
     limit = caps()[shift]
-    return jsonify(count=len(days), cap=limit, shift=shift,
+    left, held = balance(g.user, int(days[0][:4]), rid)
+    return jsonify(count=len(days), cap=limit, shift=SHIFTS[shift], available=left-held,
+                   daily=duration(minutes), duration=duration(minutes * len(days)),
                    busy=[f'{vn(d)} ({load[d, shift] + 1}/{limit})' for d in days if load[d, shift] >= limit])
 
 
@@ -284,10 +357,13 @@ def log(rid, action, note=''):
         rid, g.user['id'], action, note, stamp())
 
 
-def apply_leave():
+def apply_leave(rid=0):
     u = g.user
     if u['role'] == HOD:
         abort(403)
+    if rid:
+        current_revision(editable_request(rid))
+    written = parse_day(request.form.get('written_on', str(now().date())))
     start, end = parse_day(field('start')), parse_day(field('end'))
     days = workdays(start, end)
     kind = field('kind')
@@ -299,17 +375,24 @@ def apply_leave():
         check(one('SELECT 1 FROM users WHERE active=1 AND team=? AND role=?', u['team'], SUP),
               'Nhóm chưa có Supervisor đang hoạt động. Hãy báo trưởng bộ phận.')
     check(not one(f"""SELECT 1 FROM requests r JOIN days d ON d.rid=r.id WHERE r.uid=?
-                AND r.state IN {OPEN} AND d.day BETWEEN ? AND ?""", u['id'], str(start), str(end)),
+                AND r.id<>? AND r.state IN {OPEN} AND d.day BETWEEN ? AND ?""", u['id'], rid, str(start), str(end)),
           'Trùng ngày với đơn đang chờ hoặc đã duyệt.')
     if kind == 'AL':
-        left, reserved = balance(u, start.year)
+        left, reserved = balance(u, start.year, rid)
         check(len(days) <= left-reserved, f'Chỉ còn {left-reserved} ngày có thể đăng ký trong năm {start.year}.')
     state = 'sup' if u['role'] == EMP else 'hod'
-    rid = sql('''INSERT INTO requests(uid,team,shift,kind,reason,link,state,created)
-                 VALUES(?,?,?,?,?,?,?,?)''', u['id'], u['team'], u['shift'], kind,
-              field('reason', 600), link, state, stamp()).lastrowid
+    fields = (kind, field('reason', 600), link, str(written), str(start), str(end))
+    if rid:
+        sql("""UPDATE requests SET kind=?,reason=?,link=?,written_on=?,start_date=?,end_date=?,
+               revision=revision+1 WHERE id=?""", *fields, rid)
+        sql('DELETE FROM days WHERE rid=?', rid)
+        log(rid, 'Chỉnh sửa đơn')
+    else:
+        rid = sql("""INSERT INTO requests(uid,team,shift,state,created,kind,reason,link,written_on,start_date,end_date,daily_minutes)
+                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""", u['id'], u['team'], u['shift'], state, stamp(),
+                  *fields, shift_lengths()[u['shift']]).lastrowid
+        log(rid, 'Gửi đơn')
     db().executemany('INSERT INTO days VALUES(?,?)', [(rid, d) for d in days])
-    log(rid, 'Gửi đơn')
     return rid, state, days
 
 
@@ -319,6 +402,7 @@ def decide(rid, action):
     if not row:
         abort(404)
     check(row['state'] in PENDING, 'Đơn đã được xử lý.')
+    current_revision(row)
     if action == 'cancel':
         if row['uid'] != g.user['id']:
             abort(403)
@@ -372,6 +456,11 @@ def manage(action):
     if action == 'limits':
         for shift in SHIFTS:
             sql('UPDATE limits SET cap=? WHERE shift=?', number(shift, 9999), shift)
+    elif action == 'hours':
+        for shift in SHIFTS:
+            minutes = number('hours_' + shift, 24) * 60 + number('minutes_' + shift, 59)
+            check(1 <= minutes <= 1440, 'Thời lượng mỗi ca phải từ 1 phút đến 24 giờ.')
+            sql('UPDATE shift_duration SET minutes=? WHERE shift=?', minutes, shift)
     elif action == 'holiday':
         d = str(parse_day(field('day')))
         if one('SELECT 1 FROM holidays WHERE day=?', d):
@@ -427,16 +516,20 @@ def change(action):
                          session['id'], session['version'])
             if not g.user:
                 abort(403)
-            if action == 'apply':
-                rid, state, days = apply_leave()
+            if action in ('apply', 'revise'):
+                editing = action == 'revise'
+                rid = number('rid', 99999999) if editing else 0
+                check(not editing or rid > 0, 'Mã đơn không hợp lệ.')
+                rid, state, days = apply_leave(rid)
                 page, month = 'list', parse_day(days[0]).replace(day=1)
                 notification = rid, state
                 load = workload(days[0], days[-1])
                 shift = g.user['shift']
                 limit = caps()[shift]
-                msg = f'Đã gửi đơn #{rid}. {STATES[state]}.'
+                verb = 'cập nhật' if editing else 'gửi'
+                msg = f'Đã {verb} đơn #{rid}. {STATES[state]}.'
                 if any(load[d, shift] > limit for d in days):
-                    msg += f' Ca {shift} vượt ngưỡng nghỉ. Quản lý sẽ cân nhắc khi duyệt.'
+                    msg += f' Ca {SHIFTS[shift]} vượt ngưỡng nghỉ. Quản lý sẽ cân nhắc khi duyệt.'
             elif action in ('approve', 'reject', 'cancel'):
                 rid = number('rid', 99999999)
                 state = decide(rid, action)
@@ -497,7 +590,7 @@ def dashboard():
                            prev=prev, nxt=nxt, limit=limit, loads=loads, by_day=by_day,
                            weeks=calendar.Calendar().monthdatescalendar(m.year, m.month),
                            holidays=[r[0] for r in sql('SELECT day FROM holidays ORDER BY day')],
-                           warnings=sorted(warnings), people=people, bal=balance(u, m.year),
+                           warnings=sorted(warnings), shift_minutes=shift_lengths(), people=people, bal=balance(u, m.year),
                            stats=Counter(r['state'] for r in rows))
 
 
@@ -515,24 +608,31 @@ def report():
     summary.title = 'Tổng hợp'
     details = book.create_sheet('Đơn nghỉ')
     days = book.create_sheet('Theo ngày')
-    summary.append(['Mã NV', 'Họ tên', 'Nhóm', 'Ca', 'Phép năm đã duyệt', 'Nghỉ khác đã duyệt', 'Ngày chờ duyệt'])
-    details.append(['Mã đơn', 'Mã NV', 'Họ tên', 'Nhóm', 'Ca', 'Loại', 'Ngày đầu', 'Ngày cuối',
-                    'Số ngày trong tháng', 'Trạng thái', 'Lịch sử duyệt'])
-    days.append(['Ngày', 'Mã NV', 'Họ tên', 'Nhóm', 'Ca', 'Loại', 'Trạng thái'])
-    totals = defaultdict(lambda: [0, 0, 0])
+    summary.append(['Mã NV', 'Họ tên', 'Nhóm', 'Ca', 'Phép năm đã duyệt', 'Nghỉ khác đã duyệt', 'Ngày chờ duyệt',
+                    'Giờ nghỉ đã duyệt', 'Giờ chờ duyệt'])
+    details.append(['Mã đơn', 'Mã NV', 'Họ tên', 'Nhóm', 'Ca', 'Loại phép', 'Từ ngày', 'Đến ngày',
+                    'Tổng số giờ nghỉ', 'Số ngày trong tháng', 'Trạng thái', 'Lịch sử duyệt', 'Ngày viết đơn',
+                    'Xác nhận Sup', 'Xác nhận Head', 'Giờ nghỉ trong tháng'])
+    days.append(['Ngày', 'Mã NV', 'Họ tên', 'Nhóm', 'Ca', 'Loại', 'Trạng thái', 'Giờ nghỉ'])
+    totals = defaultdict(lambda: [0, 0, 0, 0, 0])
     for r in rows:
-        key = r['code'], r['name'], r['team'], r['shift']
+        key = r['code'], r['name'], r['team'], 'Ca ' + SHIFTS[r['shift']]
         selected = [d for d in r['days'] if d.startswith(month)]
+        month_minutes = len(selected) * r['daily_minutes']
         history = ' • '.join(f"{e['at']} {e['name']} – {e['action']}" for e in r['history'])
-        details.append([r['id'], *key, TYPES[r['kind']], vn(r['days'][0]), vn(r['days'][-1]),
-                        len(selected), STATES[r['state']], history])
+        details.append([r['id'], *key, r['kind'], date.fromisoformat(r['start_date']), date.fromisoformat(r['end_date']),
+                        r['total_minutes'] / 60, len(selected), STATES[r['state']], history,
+                        date.fromisoformat(r['written_on']), r['sup_confirmation'], r['head_confirmation'],
+                        month_minutes / 60])
         if r['state'] in (*PENDING, 'approved'):
             col = 2 if r['state'] in PENDING else int(r['kind'] != 'AL')
             totals[key][col] += len(selected)
+            totals[key][4 if col == 2 else 3] += month_minutes
             for day in selected:
-                days.append([date.fromisoformat(day), *key, TYPES[r['kind']], STATES[r['state']]])
+                days.append([date.fromisoformat(day), *key, r['kind'], STATES[r['state']], r['daily_minutes'] / 60])
     for key in sorted(totals):
-        summary.append([*key, *totals[key]])
+        al, other, held, approved_minutes, held_minutes = totals[key]
+        summary.append([*key, al, other, held, approved_minutes / 60, held_minutes / 60])
     for sheet in book:
         sheet.freeze_panes = 'B2'
         sheet.auto_filter.ref = sheet.dimensions
@@ -546,7 +646,7 @@ def report():
                 if isinstance(c.value, date):
                     c.number_format = 'dd/mm/yyyy'
         for i in range(1, sheet.max_column+1):
-            sheet.column_dimensions[get_column_letter(i)].width = 68 if i == 11 else 25
+            sheet.column_dimensions[get_column_letter(i)].width = 68 if i in (12, 14, 15) else 25
     out = io.BytesIO()
     book.save(out)
     out.seek(0)

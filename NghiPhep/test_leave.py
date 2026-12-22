@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from openpyxl import load_workbook
 
-from app import app, init, db, one, balance, attempts, EMP, SUP
+from app import app, init, db, one, balance, attempts, EMP, SUP, now, migrate_requests
 
 
 class LeaveTest(unittest.TestCase):
@@ -117,10 +117,130 @@ class LeaveTest(unittest.TestCase):
             wb = load_workbook(io.BytesIO(client.get('/report.xlsx?month=2030-04').data))
             self.assertEqual(len(wb.sheetnames), 3)
             self.assertEqual(wb.worksheets[1].max_row, n+1)
-            self.assertEqual(wb.worksheets[1]['I2'].value, 1)
+            self.assertEqual(wb.worksheets[1]['J2'].value, 1)
             self.assertEqual(wb.worksheets[2].max_row, n+1)
             if client == self.s:
                 self.assertEqual(wb.worksheets[1]['B2'].value, 'A')
+
+    def test_employee_revision_and_approval_snapshot(self):
+        self.apply(self.a)
+        original = one('SELECT * FROM requests WHERE id=1')
+        self.assertEqual(original['written_on'], now().date().isoformat())
+        data = dict(rid=1, written_on='2030-03-15', start='2030-03-31',
+                    end='2030-04-04', kind='AL', reason='Updated')
+        self.assertEqual(self.action(self.head, 'revise', **data).status_code, 403)
+        for client in (self.b, self.s):
+            self.assertEqual(self.action(client, 'revise', **data).status_code, 404)
+        self.action(self.head, 'limits', A=1, B=2, C=2, D=2)
+        preview = self.a.get('/preview?rid=1&start=2030-04-01&end=2030-04-04').json
+        self.assertEqual((preview['available'], preview['busy']), (4, []))
+        self.action(self.a, 'revise', **data)
+        updated = one('SELECT * FROM requests WHERE id=1')
+        self.assertEqual(updated['revision'], 1)
+        self.assertEqual(original['created'], updated['created'])
+        self.assertEqual(updated['written_on'], '2030-03-15')
+        self.assertEqual(updated['start_date'], '2030-03-31')  # Sunday retained on form
+        self.assertEqual(self.left(), (4, 4))
+        self.action(self.s, 'approve', rid=1, revision=0)
+        self.assertEqual(self.state(), 'sup')
+        self.action(self.s, 'approve', rid=1, revision=1)
+        self.assertEqual(self.state(), 'hod')
+        data.update(kind='SL', revision=1)
+        self.action(self.a, 'revise', **data)
+        self.assertEqual(one('SELECT kind FROM requests WHERE id=1')[0], 'AL')
+        self.action(self.head, 'approve', rid=1, revision=1)
+        self.assertEqual(self.left(), (0, 0))
+        wb = load_workbook(io.BytesIO(self.a.get('/report.xlsx?month=2030-04').data))
+        detail = wb['Đơn nghỉ']
+        self.assertEqual(detail['M2'].value.date().isoformat(), '2030-03-15')
+        self.assertEqual(detail['G2'].value.date().isoformat(), '2030-03-31')
+        self.assertEqual(detail['I2'].value, 34)
+        self.assertIn('Đã duyệt · Name-S', detail['N2'].value)
+        self.assertIn('Đã duyệt · Head', detail['O2'].value)
+        self.assertNotIn('data-open="edit1"', self.a.get('/?page=list&month=2030-04').text)
+
+    def test_revise_validation_and_direct_supervisor_request(self):
+        self.apply(self.a)
+        self.apply(self.a, '2030-04-06', '2030-04-06', 'SL')
+        data = dict(rid=1, start='2030-04-01', end='2030-04-05', kind='AL', reason='Too many days')
+        self.action(self.a, 'revise', **data)
+        data.update(start='2030-04-06', end='2030-04-06', kind='SL')
+        self.action(self.a, 'revise', **data)
+        self.assertEqual(self.left(), (4, 2))
+        self.assertEqual(one('SELECT revision FROM requests WHERE id=1')[0], 0)
+        self.action(self.a, 'cancel', rid=1)
+        self.action(self.a, 'revise', **data)
+        self.assertEqual(self.state(), 'cancelled')
+        self.apply(self.s)
+        self.action(self.s, 'revise', rid=3, kind='SL', start='2030-04-01', end='2030-04-01',
+                    written_on='2030-03-29', reason='Doctor')
+        self.assertEqual(one('SELECT revision FROM requests WHERE id=3')[0], 1)
+        self.assertEqual(self.state(3), 'hod')
+        self.action(self.head, 'reject', rid=3, revision=1, note='Busy')
+        self.assertEqual(self.state(3), 'rejected')
+        page = self.s.get('/?page=list&month=2030-04').text
+        self.assertIn('Không áp dụng', page)
+        self.assertNotIn('data-open="edit3"', page)
+
+    def test_hours_across_shifts_and_months(self):
+        self.action(self.head, 'holiday', day='2030-04-01')
+        uid = one("SELECT id FROM users WHERE code='A'")[0]
+        for shift, label, expected in [('A', '1', '17 giờ'), ('B', '2', '17 giờ'),
+                                       ('C', 'HC1', '17 giờ'), ('D', 'HC2', '19 giờ')]:
+            self.action(self.head, 'edit', uid=uid, name='Name-A', team='North', active='on',
+                        shift=shift, quota=4)
+            self.a = self.login('A')
+            data = self.a.get('/preview?start=2030-03-30&end=2030-04-02').json
+            self.assertEqual((data['shift'], data['count'], data['duration']), (label, 2, expected))
+        self.apply(self.a, '2030-03-30', '2030-04-02')
+        self.action(self.s, 'approve', rid=1)
+        self.action(self.head, 'approve', rid=1)
+        for m in ('2030-03', '2030-04'):
+            book = load_workbook(io.BytesIO(self.a.get('/report.xlsx?month=' + m).data))
+            detail = book['Đơn nghỉ']
+            self.assertEqual(detail['H1'].value, 'Đến ngày')
+            self.assertEqual(detail['I1'].value, 'Tổng số giờ nghỉ')
+            self.assertEqual(detail['I2'].value, 19)
+            self.assertEqual(detail['P2'].value, 9.5)
+            self.assertEqual(book['Tổng hợp']['H2'].value, 9.5)
+            self.assertEqual(book['Theo ngày']['H2'].value, 9.5)
+        self.assertEqual(self.left(), (2, 0))
+
+    def test_shift_changes_only_affect_new_requests(self):
+        self.apply(self.a)
+        values = {f'hours_{s}': '7' for s in 'ABCD'}
+        values.update({f'minutes_{s}': '45' for s in 'ABCD'})
+        self.assertEqual(self.action(self.s, 'hours', **values).status_code, 403)
+        self.action(self.head, 'hours', **values)
+        self.assertEqual(one("SELECT minutes FROM shift_duration WHERE shift='A'")[0], 465)
+        self.action(self.a, 'revise', rid=1, start='2030-04-01', end='2030-04-03',
+                    reason='Change dates', kind='AL', written_on='2030-03-26')
+        self.apply(self.a, '2030-04-04', '2030-04-04')
+        book = load_workbook(io.BytesIO(self.a.get('/report.xlsx?month=2030-04').data))
+        detail = book['Đơn nghỉ']
+        self.assertEqual(detail['I2'].value, 7.75)
+        self.assertEqual(detail['I3'].value, 25.5)
+        self.assertEqual(book['Tổng hợp']['I2'].value, 33.25)
+
+    def test_migration_from_original_schema(self):
+        with db():
+            # Recreate the request table as it existed before the upgrade.
+            db().execute('DROP TABLE requests')
+            db().execute("""CREATE TABLE requests(
+                id INTEGER PRIMARY KEY, uid INTEGER NOT NULL REFERENCES users,
+                team TEXT NOT NULL, shift TEXT NOT NULL, kind TEXT NOT NULL,
+                reason TEXT NOT NULL, link TEXT NOT NULL, state TEXT NOT NULL, created TEXT NOT NULL
+            )""")
+            db().execute("""INSERT INTO requests VALUES(
+                1,4,'North','D','AL','Old','','sup','08/04/2030 07:12')""")
+            db().executemany('INSERT INTO days VALUES(1,?)', [('2030-04-10',), ('2030-04-12',)])
+            migrate_requests()
+            migrate_requests()
+            row = one('SELECT * FROM requests WHERE id=1')
+            self.assertEqual(row['daily_minutes'], 570)
+            self.assertEqual((row['written_on'], row['start_date'], row['end_date'], row['revision']),
+                             ('2030-04-08', '2030-04-10', '2030-04-12', 0))
+        self.assertIn('19 giờ', self.a.get('/?page=list&month=2030-04').text)
 
     def test_manage_and_access(self):
         self.assertEqual(self.a.get('/?page=review').status_code, 403)
