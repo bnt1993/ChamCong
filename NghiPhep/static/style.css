@@ -352,3 +352,26 @@ nav a.active{background:linear-gradient(110deg,#3469f6,#2d50d3);box-shadow:0 5px
  .welcome section{padding:20px}
  .remember{font-size:13px}
 }
+
+/* Vietnamese holidays, distinct from the company calendar */
+.vn-plan{display:flex;align-items:center;gap:14px;padding:16px 18px;background:#edf4ff;border:1px solid #d7e5ff;border-radius:16px;margin-bottom:18px;color:#193b7d}
+.vn-symbol{width:42px;height:42px;border-radius:13px;background:#dbe9ff;color:#2455cc;flex:none;display:grid;place-items:center}
+.vn-symbol .ico{width:23px;height:23px}
+.vn-text{flex:1;min-width:0}
+.vn-text b{font-size:15px}
+.vn-text span{font-size:13px;display:block;margin-top:2px}
+.vn-text a{display:inline-block}
+.vn-plan button{font-size:13px;color:var(--blue);border-color:#cbdafa}
+.vn-plan button .ico{width:15px}
+.vn-plan.forecast{background:#fff8e6;border-color:#ffe5ac;color:#805013}
+.forecast .vn-symbol{background:#ffebbc;color:#8a5311}
+.cell.makeup,.tiny .makeup,.stamp.makeup{color:#0c6882;background:#d9f5ff}
+.legend span.makeup:before{background:#39b4d5}
+.company-note{color:#6742b7}
+@media(max-width:760px){
+ .vn-plan{flex-wrap:wrap;gap:10px;padding:12px}
+ .vn-symbol{width:32px;height:34px}
+ .vn-text b{font-size:14px}.vn-text span{font-size:12px}
+ .vn-plan button{width:100%;padding:8px}
+ #annual-plan .tools{flex-wrap:wrap}
+}

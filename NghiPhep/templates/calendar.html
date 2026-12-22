@@ -4,8 +4,39 @@
 {% if m.year>2000 %}<a href="/?page=calendar&view=year&month={{ m.year-1 }}-01" aria-label="Năm trước">{{ icon('prev') }}</a>{% endif %}
 <b>{{ m.year }}</b>
 {% if m.year<2100 %}<a href="/?page=calendar&view=year&month={{ m.year+1 }}-01" aria-label="Năm sau">{{ icon('next') }}</a>{% endif %}</div>
-{% else %}<b>{{ holidays|length }} ngày nghỉ chung năm {{ m.year }}</b>{% endif %}
+{% else %}<b>{{ holidays|length }} ngày trên lịch chung năm {{ m.year }}</b>{% endif %}
 </div>
+{% if plan %}
+<section class="vn-plan {{ 'forecast' if plan.projected }}">
+<div class="vn-symbol">{{ icon('calendar') }}</div>
+<div class="vn-text">
+<b>Lịch lễ Việt Nam {{ m.year }}{% if plan.projected %} · Dự kiến{% endif %}</b>
+<span>{{ plan.total }} ngày lễ{% if plan.makeup %} · {{ plan.makeup }} ngày nghỉ bù{% endif %} · Nghỉ hằng tuần vào Chủ nhật</span>
+<small>{% if plan.custom %}Phương án công ty · {% endif %}{% if plan.source %}<a href="{{ plan.source[3] }}" target="_blank" rel="noopener noreferrer">Thông báo {{ plan.source[2] }} ↗</a>{% else %}Tạm tính theo quy định hiện có. Cần đối chiếu thông báo mới của năm {{ m.year }}.{% endif %}</small>
+</div>
+{% if admin %}<button data-open="annual-plan">Chọn lịch Tết và Quốc khánh {{ icon('next') }}</button>{% endif %}
+</section>
+{% if admin %}
+{% call modal('annual-plan','Phương án nghỉ lễ ' ~ m.year) %}
+<p>Áp dụng cho toàn công ty. Mỗi phương án Tết gồm 5 ngày lễ. Ngày trùng Chủ nhật được bù vào ngày làm việc kế tiếp.</p>
+<form method="post" action="{{ action('annual-plan') }}">{{ form('annual-plan') }}
+<input type="hidden" name="view" value="{{ 'year' if year else 'month' }}">
+<label>Tết Nguyên đán<select name="before" required>
+{% for value,label in plan.choices %}<option value="{{ value }}" {{ 'selected' if value==plan.before }}>{{ label }}</option>{% endfor %}
+</select></label>
+<label>Quốc khánh<select name="adjacent" required>
+<option value="1" {{ 'selected' if plan.adjacent==1 }}>01/09 và 02/09</option>
+<option value="3" {{ 'selected' if plan.adjacent==3 }}>02/09 và 03/09</option>
+</select></label>
+<div class="alert">Thay đổi sẽ tính lại phép và giờ nghỉ cho các đơn chờ và đã duyệt trong năm {{ m.year }}. Các ngày Admin nhập riêng vẫn được giữ.</div>
+{% if plan.projected %}<p>Dự kiến theo quy định hiện có. Hãy đối chiếu thông báo năm {{ m.year }} trước khi chốt.</p>{% endif %}
+<div class="tools"><button class="primary">Áp dụng lịch</button>{% if plan.custom %}<button name="reset" value="1">Về mặc định</button>{% endif %}</div>
+</form>
+{% endcall %}
+{% endif %}
+{% elif page=='calendar' %}
+<p class="alert">Lịch tự động bắt đầu từ năm 2026. Năm {{ m.year }} chỉ hiển thị lịch đã nhập.</p>
+{% endif %}
 {% if year %}
 <div class="annual">
 <div class="months">{% for weeks in year %}
@@ -16,7 +47,7 @@
 {% for name in ['T2','T3','T4','T5','T6','T7','CN'] %}<b>{{ name }}</b>{% endfor %}
 {% for week in weeks %}{% for d in week %}
 {% set key=ym ~ '-%02d'|format(d) %}{% set h=holidays.get(key) %}
-<span class="{{ h.kind if h else '' }} {{ 'current' if key==today.isoformat() }}" title="{{ h.name if h else '' }}">{{ d or '' }}</span>
+<span class="{{ h.kind if h else '' }} {{ 'makeup' if h and h.origin }} {{ 'current' if key==today.isoformat() }}" title="{{ h.name if h else '' }}">{{ d or '' }}</span>
 {% endfor %}{% endfor %}
 </div></a>
 {% endfor %}</div>
@@ -25,7 +56,7 @@
 {% endif %}
 {% if admin %}
 {% call modal('holiday','Thêm ngày nghỉ') %}
-<p>Lịch này hiển thị cho mọi nhân viên. Ngày đã có lịch sẽ được thay thế. Tổng phép và giờ nghỉ trên đơn chờ và đơn đã duyệt sẽ tự cập nhật.</p>
+<p>Lịch này hiển thị cho mọi nhân viên. Ngày nhập riêng có thể thay thế lịch riêng cũ và không xóa lễ tự động. Tổng phép và giờ nghỉ trên đơn chờ và đơn đã duyệt sẽ tự cập nhật.</p>
 <form id="schedule" method="post" action="{{ action('holiday') }}">{{ form('holiday') }}
 <input type="hidden" name="view" value="{{ 'year' if year else 'month' }}">
 <label>Loại ngày nghỉ<select name="kind"><option value="public">Ngày lễ</option><option value="company">Nghỉ theo lịch công ty</option></select></label>

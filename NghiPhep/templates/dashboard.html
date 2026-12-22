@@ -34,17 +34,21 @@
 {% for week in weeks %}{% for d in week %}
 {% set key=d.isoformat() %}{% set group=by_day[key] %}{% set ok=group|selectattr('state','eq','approved')|list|length %}
 {% set holiday=holidays.get(key) if d.month==m.month else none %}
-<button class="cell {{ holiday.kind if holiday else '' }} {{ 'other' if d.month!=m.month }} {{ 'off' if d.weekday()==6 or key in holidays }} {{ 'today' if d==today }}" {% if d.month==m.month and (holiday or group or (d.weekday()!=6 and not admin)) %}data-open="d{{ key }}"{% else %}disabled{% endif %}>
+<button class="cell {{ holiday.kind if holiday else '' }} {{ 'makeup' if holiday and holiday.origin }} {{ 'other' if d.month!=m.month }} {{ 'off' if d.weekday()==6 or key in holidays }} {{ 'today' if d==today }}" {% if d.month==m.month and (holiday or group or (d.weekday()!=6 and not admin)) %}data-open="d{{ key }}"{% else %}disabled{% endif %}>
 <span>{{ d.day }}</span>{% if holiday %}<small>{{ holiday.name }}</small>{% endif %}<div>{% if ok %}<i>{{ ok }}</i>{% endif %}{% if group|length>ok %}<i class="wait">{{ group|length-ok }}</i>{% endif %}</div>
 </button>
 {% endfor %}{% endfor %}
 </div>
-<div class="legend">{% if not admin %}<span>Đã duyệt</span><span>Đang chờ</span>{% endif %}<span class="sunday">Chủ nhật</span><span class="public">Ngày lễ</span><span class="company">Nghỉ công ty</span></div>
+<div class="legend">{% if not admin %}<span>Đã duyệt</span><span>Đang chờ</span>{% endif %}<span class="sunday">Chủ nhật</span><span class="public">Ngày lễ</span><span class="makeup">Nghỉ bù</span><span class="company">Nghỉ công ty</span></div>
 </section>
 {% for d, group in by_day.items() if d.startswith(month) and (d in holidays or group or not admin) %}
 {% call modal('d' ~ d,'Ngày ' ~ d|vn) %}
-{% if d in holidays %}<div class="alert {{ holidays[d].kind }}"><b>{{ holidays[d].name }}</b><br>{{ 'Ngày lễ' if holidays[d].kind=='public' else 'Nghỉ theo lịch công ty' }} · Không trừ phép</div>
-{% if admin %}<button data-open="holiday" data-holiday='{{ holidays[d]|tojson }}'>Sửa ngày nghỉ</button>{% endif %}
+{% if d in holidays %}<div class="alert {{ holidays[d].kind }}"><b>{{ holidays[d].name }}</b><br>{{ 'Nghỉ bù' if holidays[d].origin else 'Ngày lễ' if holidays[d].kind=='public' else 'Nghỉ theo lịch công ty' }} · Không trừ phép</div>
+{% set h=holidays[d] %}{% set manual=h.manual if h.automatic else h %}
+{% if h.origin %}<p>Nghỉ bù do trùng Chủ nhật {{ h.origin|vn }}.</p>{% endif %}
+{% if h.automatic and plan.projected %}<p>Dự kiến theo quy định hiện có.</p>{% endif %}
+{% if h.automatic and manual %}<p>Lịch riêng của công ty · {{ manual.name }}</p>{% endif %}
+{% if admin and manual %}<button data-open="holiday" data-holiday='{{ manual|tojson }}'>Sửa lịch riêng</button>{% endif %}
 {% else %}<p>Đăng ký nghỉ trong bộ phận / giới hạn theo ca</p>
 <div class="limits">{% for s in shifts if manager or s==u.shift %}<div><small>Ca {{ shifts[s] }}</small><b class="{{ 'danger' if loads[d,s]>limit[s] }}">{{ loads[d,s] }}/{{ limit[s] }}</b></div>{% endfor %}</div>
 <p>{{ 'Đơn trong bộ phận' if head else 'Đơn trong nhóm' if manager else 'Đơn của bạn' }}</p>

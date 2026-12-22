@@ -4,7 +4,7 @@ Web app tiếng Việt cho nhiều bộ phận, khu vực, nhóm và bốn ca 1,
 
 ## Bản EXE trên Windows 64-bit
 
-Tải [NghiPhep.exe](https://github.com/bnt1993/ChamCong/releases/download/nghiphep-v1.4.0/NghiPhep.exe) vào thư mục có quyền ghi. Bản độc lập chưa ký số, không yêu cầu cài Python hay Excel.
+Tải [NghiPhep.exe](https://github.com/bnt1993/ChamCong/releases/download/nghiphep-v1.5.0/NghiPhep.exe) vào thư mục có quyền ghi. Bản độc lập chưa ký số, không yêu cầu cài Python hay Excel.
 
 1. Mở NghiPhep.exe và giữ cửa sổ máy chủ mở. Trình duyệt sẽ mở [trang đăng nhập](http://127.0.0.1:8766).
 2. Lần đầu dùng mã cạnh dòng **Setup code** để tạo tài khoản Admin. Nếu nâng cấp, dừng bản cũ và sao lưu thư mục `instance` trước khi thay EXE. Đặt EXE cạnh thư mục `instance` cũ. Chọn **Khởi tạo Admin bằng mã máy chủ** và dùng ID mới. Tài khoản Head hiện tại giữ nguyên. Khu vực và bộ phận cũ mặc định là **Chung**.
@@ -43,7 +43,7 @@ Chạy `python app.py --open` để dùng dữ liệu riêng. Chạy `python -m 
 
 ## Nhân sự và phân quyền
 
-1. Đăng nhập Admin, chọn **Nhân sự → Tải file mẫu** hoặc tải [NhanSu-Mau.xlsx](https://github.com/bnt1993/ChamCong/releases/download/nghiphep-v1.4.0/NhanSu-Mau.xlsx). Điền các cột **ID, Họ và Tên, Khu vực, Nhóm, Bộ phận, Chức vụ** trên trang đầu tiên, bắt đầu ở dòng 2. Giữ cột ID ở dạng văn bản để giữ số 0 đầu. Mẫu cũ 5 cột vẫn nhập được và để trống chức vụ. Mẫu mới cần điền đủ 6 cột.
+1. Đăng nhập Admin, chọn **Nhân sự → Tải file mẫu** hoặc tải [NhanSu-Mau.xlsx](https://github.com/bnt1993/ChamCong/releases/download/nghiphep-v1.5.0/NhanSu-Mau.xlsx). Điền các cột **ID, Họ và Tên, Khu vực, Nhóm, Bộ phận, Chức vụ** trên trang đầu tiên, bắt đầu ở dòng 2. Giữ cột ID ở dạng văn bản để giữ số 0 đầu. Mẫu cũ 5 cột vẫn nhập được và để trống chức vụ. Mẫu mới cần điền đủ 6 cột.
 2. Chọn **Nhập Excel**, chọn ca và nhập tối đa 200 người cùng ca mỗi lần. Nếu có ID trùng, dòng thiếu hoặc công thức, ứng dụng hủy toàn bộ lần nhập. Tệp mẫu dùng để thêm người mới. Để cập nhật người đã có, chọn **Phân quyền** ở dòng tương ứng.
 3. Mỗi tài khoản nhập từ Excel có quyền Employee. Chức vụ là thông tin hồ sơ, không tự cấp quyền. Admin có thể tìm theo chức vụ và cập nhật ngay trong mục Phân quyền. Tệp **TaiKhoan-Moi.xlsx** tải xuống một lần chứa mật khẩu tạm 6 chữ số riêng cho từng người, kể cả số 0 ở đầu. Bảo quản tệp, gửi riêng từng mật khẩu và xóa tệp sau khi bàn giao. Khi cần, Admin đặt lại mật khẩu tạm trong **Phân quyền**. Người dùng phải đổi mật khẩu tạm trước khi sử dụng.
 4. Chọn vai trò **Head of Department** cho người phụ trách bộ phận, **Supervisor** cho người duyệt của nhóm. Tên bộ phận, khu vực và nhóm phải khớp chính xác. Supervisor quản lý nhóm chính và có thể được giao thêm các nhóm khác cùng bộ phận. Một trong các Supervisor được phân công có thể xử lý đơn của nhóm. Head chỉ xem đơn nhân viên trong bộ phận và duyệt đơn của Supervisor.
@@ -58,6 +58,25 @@ Chạy `python app.py --open` để dùng dữ liệu riêng. Chạy `python -m 
 - **Đổi tài khoản** kết thúc phiên và giữ tài khoản trong danh sách. **Đăng xuất và quên** hoặc **Quên** xóa lượt ghi nhớ đó. Đổi mật khẩu, đặt lại mật khẩu hoặc cập nhật tài khoản qua Admin sẽ hủy các lượt ghi nhớ cũ. Khi dùng mật khẩu tạm, chỉ ghi nhớ sau khi đổi mật khẩu thành công.
 
 ## Lịch nghỉ chung
+
+### Lịch lễ Việt Nam tự động
+
+Ứng dụng tự tạo lịch từ năm 2026 khi khởi động, có thể dùng ngoại tuyến. Lịch chung mặc định dành cho nhân viên làm thứ Hai đến thứ Bảy và nghỉ Chủ nhật. Nếu ngày lễ rơi vào Chủ nhật, ứng dụng xếp nghỉ bù sau kỳ lễ theo lịch làm việc này. Không tự áp dụng hoán đổi lịch làm việc của khối hành chính. Không có quy tắc riêng theo quốc tịch hoặc ngày nghỉ tuần riêng cho từng ca.
+
+| Năm | Tết Nguyên đán mặc định | Quốc khánh mặc định | Hướng dẫn |
+| --- | --- | --- | --- |
+| 2026 | 16–20/02 | 01–02/09 | [9441/TB-BNV](https://xaydungchinhsach.chinhphu.vn/lich-nghi-tet-am-lich-nghi-le-quoc-khanh-2026-cua-can-bo-cong-chuc-vien-chuc-nguoi-lao-dong-thanh-pho-ha-noi-119251024164121427.htm) |
+| 2027 | 04–08/02, nghỉ bù 09/02 | 02–03/09 | [11483/TB-BNV](https://luutru.moha.gov.vn/tin-tong-hop/lich-nghi-tet-nguyen-dan-dinh-mui-va-le-quoc-khanh-nam-2027.htm) |
+
+Admin mở **Lịch nghỉ → Chọn lịch Tết và Quốc khánh** ở năm cần điều chỉnh. Chọn 1, 2 hoặc 3 ngày trước mùng Một trong kỳ nghỉ 5 ngày và chọn ngày 01/09 hoặc 03/09 cùng với 02/09. **Về mặc định** khôi phục phương án gợi ý cho năm đó. Hãy kiểm tra lại phương án thực tế của công ty, đặc biệt với năm 2026. Khi nâng cấp, ứng dụng giữ nguyên lịch đã nhập riêng và nhận diện các kỳ nghỉ đã nhập nếu xác định được một phương án duy nhất.
+
+Lịch gồm 01/01, Tết âm lịch, Giỗ Tổ Hùng Vương, 30/04, 01/05, Quốc khánh, 24/11 từ năm 2026 và 27/07 từ năm 2027. Căn cứ đối chiếu ngày 22/12/2026 gồm [Điều 111 và 112 Bộ luật Lao động](https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/02/18-vbhn-vpqh.pdf), [Nghị quyết 28/2026/QH16](https://xaydungchinhsach.chinhphu.vn/toan-van-nghi-quyet-so-28-2026-qh16-ve-phat-trien-van-hoa-viet-nam-119260508142130402.htm) và [Luật 52/2026/QH16](https://vanban.chinhphu.vn/?classid=1&docid=220665&pageid=27160&typegroupid=3).
+
+Từ 2028 đến 2100, các ngày lễ hiển thị **Dự kiến** và được dùng để tạm tính phép. Ngày âm được quy đổi theo lịch Việt Nam. Dữ liệu không tự tải văn bản pháp luật mới từ Internet. Đối chiếu thông báo từng năm để chọn lại phương án hoặc cập nhật phiên bản khi quy định thay đổi. Trước 2026 chỉ áp dụng ngày nghỉ đã nhập thủ công.
+
+**Khi nâng cấp**, sao lưu thư mục instance trước khi mở bản mới. Ngày lễ tự động được loại khỏi phép của các đơn đang chờ và đã duyệt, bao gồm cả các đơn cũ. Lịch nhập riêng cũng được giữ lại nếu trùng lễ. Một ngày chỉ được tính một lần. Xóa lịch riêng không xóa ngày lễ tự động.
+
+### Ngày nghỉ do công ty bố trí
 
 Admin vào **Lịch nghỉ → Thêm ngày nghỉ**, chọn **Ngày lễ** hoặc **Nghỉ theo lịch công ty**, đặt tên và chọn khoảng ngày. Có thể đặt lịch qua năm mới, tối đa 366 ngày một lần. Lưu một khoảng trùng ngày cũ sẽ thay thế tên và loại của những ngày trùng. Dùng **Sửa** để đổi thông tin hoặc dấu × để xóa từng ngày.
 

@@ -1,5 +1,6 @@
 """Quản lý nghỉ phép."""
 import calendar
+import vn_calendar
 import hashlib
 import unicodedata
 from staff_excel import read_staff, workbook
@@ -164,6 +165,7 @@ def init(folder=None, demo=False):
                 add_admin(db(), now().date())
             else:
                 print('Ma khoi tao / Setup code:', app.config['SETUP'], flush=True)
+        refresh_vietnam_calendar()
         if one('PRAGMA foreign_key_check'):
             raise RuntimeError('Kiểm tra liên kết dữ liệu thất bại.')
         db().commit()
@@ -523,10 +525,12 @@ def duration(minutes):
 
 def workdays(start, end):
     check(start <= end and start.year == end.year, 'Kiểm tra khoảng ngày. Tách đơn nếu nghỉ qua năm.')
-    holidays = {x[0] for x in sql('SELECT day FROM holidays')}
+    holidays = {x[0] for x in sql('SELECT day FROM days_off WHERE day BETWEEN ? AND ?', str(start), str(end))}
     days = [str(d) for i in range((end-start).days+1)
             if (d := start + timedelta(days=i)).weekday() != 6 and str(d) not in holidays]
-    check(days, 'Khoảng này chỉ có Chủ nhật hoặc ngày công ty nghỉ.')
+    if not days:
+        label = 'Lịch dự kiến. ' if start.year in vn_calendar.LUNAR and start.year not in vn_calendar.NOTICES else ''
+        raise ValueError(label + 'Khoảng này chỉ gồm Chủ nhật, ngày lễ, nghỉ bù hoặc lịch nghỉ công ty.')
     return days
 
 
@@ -538,13 +542,15 @@ def preview():
         rid = request.args.get('rid', 0, type=int)
         minutes = (editable_request(rid)['daily_minutes'] if rid
                    else shift_lengths()[g.user['shift']])
-        days = workdays(parse_day(request.args.get('start', '')), parse_day(request.args.get('end', '')))
+        start = parse_day(request.args.get('start', ''))
+        days = workdays(start, parse_day(request.args.get('end', '')))
     except ValueError as e:
         return jsonify(error=str(e))
     shift = g.user['shift']
     load = workload(days[0], days[-1], rid)
     limit = caps()[shift]
     return jsonify(count=len(days), cap=limit, shift=SHIFTS[shift],
+                   projected=start.year in vn_calendar.LUNAR and start.year not in vn_calendar.NOTICES,
                    daily=duration(minutes), duration=duration(minutes * len(days)),
                    busy=[f'{vn(d)} ({load[d, shift] + 1}/{limit})' for d in days if load[d, shift] >= limit])
 
@@ -650,6 +656,89 @@ def notify(rid, state):
     threading.Thread(target=send, daemon=True).start()
 
 
+def calendar_days():
+    return {r[0] for r in sql('SELECT day FROM days_off')}
+
+
+def reconcile(previous):
+    """Charge each working day at most once, even if both calendars cover it."""
+    current = calendar_days()
+    if current == previous or not one('SELECT 1 FROM requests LIMIT 1'):
+        return
+    for day in current ^ previous:
+        if date.fromisoformat(day).weekday() == 6:
+            continue
+        if day in current:
+            sql("""DELETE FROM days WHERE day=? AND rid IN
+                   (SELECT id FROM requests WHERE state IN ('sup','hod','approved'))""", day)
+        else:
+            sql("""INSERT OR IGNORE INTO days SELECT id,? FROM requests
+                   WHERE ? BETWEEN start_date AND end_date AND state IN ('sup','hod','approved')""", day, day)
+        sql("""UPDATE requests SET revision=revision+1
+               WHERE ? BETWEEN start_date AND end_date AND state IN ('sup','hod')""", day)
+
+
+def refresh_vietnam_calendar():
+    """Called inside the migration or Admin transaction. Reopening is idempotent."""
+    previous = calendar_days()
+    old = {day: (name, origin) for day, name, origin in sql('SELECT * FROM vn_holidays')}
+    choices = {y: (b, a) for y, b, a in sql('SELECT * FROM vn_plan')}
+    manual = dict(sql('SELECT day,name FROM holidays'))
+    generated = {}
+    for y in vn_calendar.LUNAR:
+        before, adjacent = vn_calendar.defaults(y)
+        if y in choices:
+            before, adjacent = choices[y]
+        elif not old and manual:
+            # Preserve an unambiguous company plan entered before the upgrade.
+            options = [b for b in (1,2,3) if all(str(d) in manual or d.weekday() == 6
+                                               for d in vn_calendar.tet_dates(y, b))]
+            if len(options) == 1:
+                before = options[0]
+            sep = [a for a in (1,3) if str(date(y,9,a)) in manual]
+            if len(sep) == 1 and (str(date(y, 9, 2)) in manual
+                                  or 'quốc khánh' in manual[str(date(y, 9, sep[0]))].casefold()):
+                adjacent = sep[0]
+            if (before, adjacent) != vn_calendar.defaults(y):
+                sql('INSERT INTO vn_plan VALUES(?,?,?)', y, before, adjacent)
+        generated.update(vn_calendar.schedule(y, before, adjacent))
+    if old != generated:
+        db().executemany('DELETE FROM vn_holidays WHERE day=?', [(d,) for d in old.keys()-generated.keys()])
+        db().executemany('INSERT OR REPLACE INTO vn_holidays VALUES(?,?,?)',
+                         [(d, *v) for d, v in generated.items() if old.get(d) != v])
+        reconcile(previous)
+
+
+def year_calendar(year):
+    prefix = f'{year}-%'
+    dates = {r['day']: dict(r) for r in sql('SELECT * FROM holidays WHERE day LIKE ?', prefix)}
+    for d, title, origin in sql('SELECT * FROM vn_holidays WHERE day LIKE ?', prefix):
+        manual = dates.get(d)
+        dates[d] = dict(day=d, name=title, kind='public', automatic=True, manual=manual, origin=origin)
+    if year not in vn_calendar.LUNAR:
+        return dict(sorted(dates.items())), None
+    choice = one('SELECT before,adjacent FROM vn_plan WHERE year=?', year)
+    before, adjacent = choice or vn_calendar.defaults(year)
+    source = vn_calendar.NOTICES.get(year)
+    plan = dict(before=before, adjacent=adjacent, source=source, choices=vn_calendar.tet_choices(year),
+                custom=bool(choice), projected=not source,
+                total=sum(1 for h in dates.values() if h.get('automatic') and not h.get('origin')),
+                makeup=sum(1 for h in dates.values() if h.get('origin')))
+    return dict(sorted(dates.items())), plan
+
+
+def set_annual_plan():
+    year = period().year
+    check(year in vn_calendar.LUNAR, 'Năm chưa hỗ trợ lịch tự động.')
+    if 'reset' in request.form:
+        sql('DELETE FROM vn_plan WHERE year=?', year)
+    else:
+        before, adjacent = number('before', 3), number('adjacent', 3)
+        check(before in (1, 2, 3) and adjacent in (1, 3), 'Kiểm tra phương án nghỉ lễ.')
+        sql('INSERT OR REPLACE INTO vn_plan VALUES(?,?,?)', year, before, adjacent)
+    refresh_vietnam_calendar()
+
+
 def holiday():
     start = parse_day(field('day'))
     end = parse_day(request.form.get('until') or str(start))
@@ -659,25 +748,13 @@ def holiday():
         kind = request.form.get('kind', 'company')
         check(kind in ('public', 'company'), 'Loại ngày nghỉ không hợp lệ.')
         name = field('name', 80) if 'name' in request.form else 'Nghỉ công ty'
-    for offset in range((end-start).days+1):
-        current = start + timedelta(days=offset)
-        day = str(current)
-        existing = one('SELECT 1 FROM holidays WHERE day=?', day)
-        if remove:
-            sql('DELETE FROM holidays WHERE day=?', day)
-        else:
-            sql('INSERT OR REPLACE INTO holidays(day,kind,name) VALUES(?,?,?)', day, kind, name)
-        if current.weekday() == 6 or bool(existing) != remove:
-            continue
-        # Reconcile the charged days atomically, retaining the original date range.
-        if remove:
-            sql("""INSERT OR IGNORE INTO days SELECT id,? FROM requests
-                   WHERE ? BETWEEN start_date AND end_date AND state IN ('sup','hod','approved')""", day, day)
-        else:
-            sql("""DELETE FROM days WHERE day=? AND rid IN
-                   (SELECT id FROM requests WHERE state IN ('sup','hod','approved'))""", day)
-        sql("""UPDATE requests SET revision=revision+1
-               WHERE ? BETWEEN start_date AND end_date AND state IN ('sup','hod')""", day)
+    previous = calendar_days()
+    if remove:
+        sql('DELETE FROM holidays WHERE day BETWEEN ? AND ?', str(start), str(end))
+    else:
+        db().executemany('INSERT OR REPLACE INTO holidays(day,kind,name) VALUES(?,?,?)',
+                         [(str(start + timedelta(days=i)),kind,name) for i in range((end-start).days+1)])
+    reconcile(previous)
     return start
 
 
@@ -799,6 +876,8 @@ def manage(action):
             minutes = number('hours_' + shift, 24) * 60 + number('minutes_' + shift, 59)
             check(1 <= minutes <= 1440, 'Thời lượng mỗi ca phải từ 1 phút đến 24 giờ.')
             sql('UPDATE shift_duration SET minutes=? WHERE shift=?', minutes, shift)
+    elif action == 'annual-plan':
+        set_annual_plan()
     elif action == 'holiday':
         return holiday()
     elif action in ('new', 'edit'):
@@ -901,7 +980,7 @@ def dashboard():
                     if loads[d, r['shift']] > limit[r['shift']]:
                         warnings.add((d, r['shift']))
     people, groups = [], []
-    dates = {r['day']:dict(r) for r in sql('SELECT * FROM holidays WHERE day LIKE ? ORDER BY day', f'{m.year}-%')}
+    dates, plan = year_calendar(m.year)
     year = [calendar.Calendar().monthdayscalendar(m.year, n) for n in range(1,13)] if yearly else []
     used = {}
     if page == 'home' and u['role'] != HOD:
@@ -918,7 +997,7 @@ def dashboard():
     return render_template('dashboard.html', page=page, rows=rows, queue=queue, m=m, month=str(m)[:7],
                            prev=prev, nxt=nxt, limit=limit, loads=loads, by_day=by_day,
                            weeks=calendar.Calendar().monthdatescalendar(m.year, m.month),
-                           holidays=dates, year=year, groups=groups,
+                           holidays=dates, plan=plan, year=year, groups=groups,
                            warnings=sorted(warnings), shift_minutes=shift_lengths(), people=people, used=used,
                            stats=Counter(r['state'] for r in rows))
 

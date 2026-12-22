@@ -27,7 +27,7 @@
 <label>Lý do xin nghỉ<textarea name="reason" required maxlength="600" rows="3" placeholder="Nhập lý do xin nghỉ">{{ r.reason if r else '' }}</textarea></label>
 <details {{ 'open' if r and r.link }}><summary>Minh chứng (tùy chọn)</summary>
 <label>Liên kết HTTPS<input type="url" name="link" placeholder="https://" maxlength="500" value="{{ r.link if r else '' }}"></label></details>
-<small>Người duyệt · {{ SUP if u.role==EMP else HOD }} · Trừ Chủ nhật và ngày công ty nghỉ</small>
+<small>Người duyệt · {{ SUP if u.role==EMP else HOD }} · Loại Chủ nhật, lễ, nghỉ bù và lịch nghỉ công ty</small>
 <button class="primary">{{ icon('check' if r else 'plane') }} {{ 'Lưu thay đổi' if r else 'Gửi đơn' }}</button>
 </form>
 {% endmacro %}

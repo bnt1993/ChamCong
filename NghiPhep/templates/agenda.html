@@ -1,14 +1,21 @@
 <section class="panel agenda">
 <div class="row"><h2>{{ 'Lịch nghỉ năm ' ~ m.year if year else 'Ngày nghỉ chung' }}</h2>{{ icon('calendar') }}</div>
 {% for d,h in holidays.items() if year or d.startswith(month) %}
-<div class="entry"><span class="stamp {{ h.kind }}">{{ d[8:] }}<small>Th.{{ d[5:7] }}</small></span>
-<div><b>{{ h.name }}</b><small>{{ 'Ngày lễ' if h.kind=='public' else 'Nghỉ công ty' }}</small></div>
-{% if admin %}
-<button class="plain" data-open="holiday" data-holiday='{{ h|tojson }}' aria-label="Sửa ngày {{ d|vn }}">Sửa</button>
+{% set entry=h.manual if h.automatic else h %}
+<div class="entry">
+<span class="stamp {{ h.kind }} {{ 'makeup' if h.origin }}">{{ d[8:] }}<small>Th.{{ d[5:7] }}</small></span>
+<div><b>{{ h.name }}</b>
+{% if h.automatic %}
+<small>{{ 'Bù Chủ nhật ' ~ h.origin|vn if h.origin else 'Lễ Việt Nam' }} · {{ 'Dự kiến' if plan.projected else 'Tự động' }}</small>
+{% if entry %}<small class="company-note">Lịch riêng · {{ entry.name }}</small>{% endif %}
+{% else %}<small>{{ 'Ngày lễ' if h.kind=='public' else 'Nghỉ công ty' }}</small>{% endif %}
+</div>
+{% if admin and entry %}
+<button class="plain" data-open="holiday" data-holiday='{{ entry|tojson }}' aria-label="Sửa lịch riêng ngày {{ d|vn }}">Sửa</button>
 <form data-remove method="post" action="{{ action('holiday') }}">{{ form('holiday') }}
-<input type="hidden" name="view" value="{{ 'year' if year else 'month' }}"><input type="hidden" name="day" value="{{ d }}"><button class="plain danger" name="remove" value="1" aria-label="Xóa ngày {{ d|vn }}">{{ icon('close') }}</button></form>
+<input type="hidden" name="view" value="{{ 'year' if year else 'month' }}"><input type="hidden" name="day" value="{{ d }}"><button class="plain danger" name="remove" value="1" aria-label="Xóa lịch riêng ngày {{ d|vn }}">{{ icon('close') }}</button></form>
 {% endif %}
 </div>
 {% else %}<p>Chưa có ngày lễ hoặc ngày nghỉ công ty trong {{ 'năm' if year else 'tháng' }} này.</p>{% endfor %}
-<p class="note">Chủ nhật, ngày lễ và ngày nghỉ công ty không trừ vào phép cá nhân.</p>
+<p class="note">Chủ nhật, ngày lễ, ngày nghỉ bù và ngày nghỉ công ty không trừ vào phép cá nhân.</p>
 </section>

@@ -48,3 +48,13 @@ CREATE TABLE IF NOT EXISTS temp_failures(
  uid INTEGER PRIMARY KEY REFERENCES users ON DELETE CASCADE,
  failures INTEGER NOT NULL, until INTEGER NOT NULL
 );
+
+-- Keep the shared company calendar independent of generated statutory dates.
+CREATE TABLE IF NOT EXISTS vn_plan(
+ year INTEGER PRIMARY KEY, before INTEGER NOT NULL CHECK(before IN (1,2,3)),
+ adjacent INTEGER NOT NULL CHECK(adjacent IN (1,3))
+);
+CREATE TABLE IF NOT EXISTS vn_holidays(
+ day TEXT PRIMARY KEY, name TEXT NOT NULL, compensates TEXT NOT NULL
+);
+CREATE VIEW IF NOT EXISTS days_off AS SELECT day FROM holidays UNION SELECT day FROM vn_holidays;

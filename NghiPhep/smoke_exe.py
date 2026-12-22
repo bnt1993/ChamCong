@@ -98,7 +98,7 @@ def smoke(binary):
         folder.mkdir()
         exe = folder / binary.name
         if binary.suffix == '.py':
-            for name in ('app.py', 'staff_excel.py', 'demo.py', 'schema.sql'):
+            for name in ('app.py', 'vn_calendar.py', 'staff_excel.py', 'demo.py', 'schema.sql'):
                 shutil.copy2(binary.parent / name, folder / name)
             for name in ('static', 'templates'):
                 shutil.copytree(binary.parent / name, folder / name)
@@ -123,6 +123,9 @@ def smoke(binary):
             home = fetch('/login', dict(csrf=csrf, code='NV01', password='Demo@12345')).decode()
             assert 'Phép năm đã sử dụng' in home
             assert 'Sửa đơn' in fetch('/?page=list').decode()
+            calendar = fetch('/?page=calendar&month=2027-02&view=year').decode()
+            for term in ['Giỗ Tổ Hùng Vương', 'Tổ quốc tri ân', 'Ngày Văn hóa Việt Nam', 'Nghỉ bù · Tết']:
+                assert term in calendar
             with zipfile.ZipFile(io.BytesIO(fetch('/report.xlsx'))) as workbook:
                 assert workbook.testzip() is None
                 assert 'xl/worksheets/sheet3.xml' in workbook.namelist()

@@ -50,6 +50,7 @@ async function estimate(form) {
     if (!data.error) duration.textContent = data.duration;
     area.textContent = data.error || (data.count + ' ngày × ' + data.daily + ' · Ca ' + data.shift +
       (data.busy.length ? ' vượt ngưỡng nếu gửi đơn vào ' + data.busy.join(', ') : ' trong giới hạn'));
+    if (data.projected) area.textContent += ' · Tạm tính theo lịch lễ dự kiến';
     area.classList.toggle('danger', Boolean(data.error || data.busy?.length));
   } catch {
     area.textContent = 'Chưa kiểm tra được. Hãy tải lại trang nếu phiên đăng nhập đã hết.';

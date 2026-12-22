@@ -326,7 +326,7 @@ class LeaveTest(unittest.TestCase):
                     reason='Change dates', kind='AL', written_on='2030-03-26')
         self.assertEqual(self.used(), 0)
         self.action(self.s, 'approve', rid=1, revision=1)
-        self.assertEqual(self.used(), 18)
+        self.assertEqual(self.used(), 17)  # 12/04/2030 is the projected Hung Kings holiday.
 
     def test_manage_and_access(self):
         self.assertEqual(self.a.get('/?page=review').status_code, 403)
@@ -534,6 +534,83 @@ class LeaveTest(unittest.TestCase):
         res=self.submit(self.admin,'/staff/import',shift='A',staff=(data,'v13.xlsx'))
         self.assertEqual(res.status_code,200)
         self.assertEqual(one("SELECT position FROM users WHERE code='Old01'")[0],'')
+
+
+    def test_vietnam_statutory_calendar(self):
+        from app import year_calendar, workdays, parse_day
+        dates, plan = year_calendar(2026)
+        self.assertEqual((plan['total'], plan['makeup']), (12, 1))
+        self.assertNotIn('2026-07-27', dates)
+        self.assertIn('2026-11-24', dates)
+        self.assertIn('2026-02-16', dates)
+        self.assertIn('2026-02-20', dates)
+        self.assertIn('2026-09-01', dates)
+        self.assertEqual(dates['2026-04-27']['origin'],'2026-04-26')
+        self.assertNotIn('2026-08-31', dates)
+        dates, plan = year_calendar(2027)
+        self.assertEqual((plan['total'], plan['makeup']), (13, 1))
+        for d in ('01-01','02-04','02-08','04-16','04-30','05-01','07-27','09-02','09-03','11-24'):
+            self.assertIn('2027-'+d, dates)
+        self.assertEqual(dates['2027-02-09']['origin'],'2027-02-07')
+        self.assertNotIn('2027-02-10',dates)
+        self.assertNotIn('2027-05-03',dates)
+        self.assertEqual(workdays(parse_day('2027-02-03'),parse_day('2027-02-10')),
+                         ['2027-02-03','2027-02-10'])
+        for client in [self.a,self.s,self.head,self.admin]:
+            result=client.get('/?page=calendar&month=2027-02&view=year').text
+            self.assertIn('Ngày Tổ quốc tri ân',result)
+            self.assertIn('11483/TB-BNV',result)
+            self.assertEqual('id="annual-plan"' in result,client==self.admin)
+        self.assertIn('Dự kiến', self.a.get('/?page=calendar&month=2028-01').text)
+
+    def test_vietnam_company_plans_and_repricing(self):
+        from app import year_calendar, refresh_vietnam_calendar
+        url='/action/annual-plan?month=2027-09'
+        for client in (self.a,self.s,self.head):
+            self.assertEqual(self.submit(client,url,before=1,adjacent=1).status_code,403)
+        self.apply(self.a,'2027-09-01','2027-09-04')
+        self.apply(self.b,'2027-02-03','2027-02-10')
+        self.action(self.t,'approve',rid=2)
+        def days(rid):
+            return [r[0] for r in db().execute('SELECT day FROM days WHERE rid=? ORDER BY day',(rid,))]
+        self.assertEqual(days(1),['2027-09-01','2027-09-04'])
+        self.assertEqual(days(2),['2027-02-03','2027-02-10'])
+        self.submit(self.admin,url,before=1,adjacent=1)
+        self.assertEqual(days(1),['2027-09-03','2027-09-04'])
+        self.assertEqual(days(2),['2027-02-03','2027-02-04'])
+        self.assertIn('2027-09-01',year_calendar(2027)[0])
+        self.action(self.s,'approve',rid=1,revision=0)
+        self.assertEqual(self.state(),'sup')
+        version = one('SELECT revision FROM requests WHERE id=1')[0]
+        with db():
+            refresh_vietnam_calendar()
+            refresh_vietnam_calendar()
+        self.assertEqual(one('SELECT revision FROM requests WHERE id=1')[0],version)
+        self.submit(self.admin,url,before=0,adjacent=3)
+        self.assertEqual(days(1),['2027-09-03','2027-09-04'])
+        self.submit(self.admin,url,reset=1)
+        self.assertEqual(days(1),['2027-09-01','2027-09-04'])
+        self.assertEqual(days(2),['2027-02-03','2027-02-10'])
+
+    def test_vietnam_company_overlap(self):
+        from app import year_calendar
+        self.action(self.admin,'holiday',day='2027-09-03',name='Nghỉ toàn kho')
+        self.apply(self.a,'2027-09-01','2027-09-04')
+        self.action(self.s,'approve',rid=1)
+        self.assertEqual(self.used(2027),2)
+        dates,_=year_calendar(2027)
+        self.assertEqual(dates['2027-09-03']['manual']['name'],'Nghỉ toàn kho')
+        self.assertIn('Nghỉ toàn kho', self.a.get('/?page=calendar&month=2027-09').text)
+        self.submit(self.admin,'/action/annual-plan?month=2027-09',before=2,adjacent=1)
+        self.assertEqual(self.used(2027),1)
+        self.action(self.admin,'holiday',day='2027-09-03',remove='1')
+        self.assertEqual(self.used(2027),2)
+        self.action(self.admin,'holiday',day='2027-09-02',remove='1')
+        self.assertIn('2027-09-02',year_calendar(2027)[0])
+        self.assertEqual(self.used(2027),2)
+        self.assertEqual(self.a.get('/preview?start=2027-09-01&end=2027-09-04').json['duration'],'17 giờ')
+        wb=load_workbook(io.BytesIO(self.a.get('/report.xlsx?month=2027-09').data))
+        self.assertEqual(wb['Đơn nghỉ']['I2'].value,17)
 
 
 if __name__ == '__main__':
