@@ -681,6 +681,10 @@ if __name__ == '__main__':
     import argparse
     import webbrowser
     from waitress import serve
+    # A packaged process can inherit a non-Unicode code page when redirected.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', errors='backslashreplace')
     parser = argparse.ArgumentParser()
     parser.add_argument('--demo', action='store_true')
     parser.add_argument('--open', action=argparse.BooleanOptionalAction, default=FROZEN)

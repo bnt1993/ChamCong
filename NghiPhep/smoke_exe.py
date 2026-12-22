@@ -42,19 +42,19 @@ def server(exe, work, *args):
     try:
         for _ in range(150):
             if proc.poll() is not None:
-                raise RuntimeError(log.read_text(errors='replace'))
+                raise RuntimeError(log.read_text(encoding='utf-8', errors='replace'))
             try:
                 login = fetch('/login').decode()
                 break
             except OSError:
                 time.sleep(0.3)
         else:
-            raise RuntimeError('App did not start: ' + log.read_text(errors='replace'))
+            raise RuntimeError('App did not start: ' + log.read_text(encoding='utf-8', errors='replace'))
         assert 'BNT Works' in login
         assert b'.primary' in fetch('/static/style.css')
         assert b'estimate' in fetch('/static/app.js')
         csrf = re.search(r'name="csrf" value="([^"]+)"', login)[1]
-        yield fetch, csrf, log.read_text(errors='replace'), login
+        yield fetch, csrf, log.read_text(encoding='utf-8', errors='replace'), login
     finally:
         if proc.poll() is None:
             if os.name == 'nt':
@@ -80,6 +80,8 @@ def smoke(binary):
         password = secrets.token_hex(14)
         for first in (True, False):
             with server(exe, work) as (fetch, csrf, console, login):
+                if binary.suffix == '.exe':
+                    assert 'Nghỉ phép' in console
                 assert ('name="setup"' in login) == first
                 fields = dict(csrf=csrf, code='TEST_HOD', password=password)
                 if first:
