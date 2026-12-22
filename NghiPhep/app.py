@@ -293,13 +293,18 @@ def records(month=None, queue=False):
     return rows
 
 
-def balance(user, year, exclude=0):
-    used = Counter()
-    for r in sql(f"""SELECT r.state,COUNT(*) n FROM requests r JOIN days d ON d.rid=r.id
-                     WHERE r.uid=? AND r.id<>? AND r.kind='AL' AND d.day LIKE ? AND r.state IN {OPEN}
-                     GROUP BY r.state""", user['id'], exclude, f'{year}-%'):
-        used[r['state']] = r['n']
-    return user['quota'] - used['approved'], used['sup'] + used['hod']
+def annual_used(year, uid=None):
+    """Count actual approved AL dates in the selected year, up to today in Vietnam."""
+    start = date(year, 1, 1)
+    end = min(now().date(), date(year, 12, 31))
+    query = """SELECT r.uid, COUNT(DISTINCT d.day)
+               FROM requests r JOIN days d ON d.rid=r.id
+               WHERE r.kind='AL' AND r.state='approved' AND d.day BETWEEN ? AND ?"""
+    args = [str(start), str(end)]
+    if uid is not None:
+        query += ' AND r.uid=?'
+        args.append(uid)
+    return dict(sql(query + ' GROUP BY r.uid', *args))
 
 
 def workload(start, end, exclude=0):
@@ -346,8 +351,7 @@ def preview():
     shift = g.user['shift']
     load = workload(days[0], days[-1], rid)
     limit = caps()[shift]
-    left, held = balance(g.user, int(days[0][:4]), rid)
-    return jsonify(count=len(days), cap=limit, shift=SHIFTS[shift], available=left-held,
+    return jsonify(count=len(days), cap=limit, shift=SHIFTS[shift],
                    daily=duration(minutes), duration=duration(minutes * len(days)),
                    busy=[f'{vn(d)} ({load[d, shift] + 1}/{limit})' for d in days if load[d, shift] >= limit])
 
@@ -377,9 +381,6 @@ def apply_leave(rid=0):
     check(not one(f"""SELECT 1 FROM requests r JOIN days d ON d.rid=r.id WHERE r.uid=?
                 AND r.id<>? AND r.state IN {OPEN} AND d.day BETWEEN ? AND ?""", u['id'], rid, str(start), str(end)),
           'Trùng ngày với đơn đang chờ hoặc đã duyệt.')
-    if kind == 'AL':
-        left, reserved = balance(u, start.year, rid)
-        check(len(days) <= left-reserved, f'Chỉ còn {left-reserved} ngày có thể đăng ký trong năm {start.year}.')
     state = 'sup' if u['role'] == EMP else 'hod'
     fields = (kind, field('reason', 600), link, str(written), str(start), str(end))
     if rid:
@@ -475,13 +476,14 @@ def manage(action):
         check(role in (EMP, SUP) and shift in SHIFTS, 'Vai trò hoặc ca không hợp lệ.')
         check(re.fullmatch('[A-Z0-9_.-]+', code), 'Mã chỉ gồm chữ không dấu, số, dấu chấm, gạch ngang hoặc dưới.')
         check(not one('SELECT 1 FROM users WHERE code=?', code), 'Mã nhân viên đã tồn tại.')
-        sql('''INSERT INTO users(code,name,password,role,team,shift,quota,email) VALUES(?,?,?,?,?,?,?,?)''',
-            code, field('name', 80), password(), role, field('team', 60), shift, number('quota'), email())
+        # Existing SQLite databases require a value here. It is never used to limit leave.
+        sql('''INSERT INTO users(code,name,password,role,team,shift,quota,email) VALUES(?,?,?,?,?,?,0,?)''',
+            code, field('name', 80), password(), role, field('team', 60), shift, email())
     elif action == 'edit':
         uid = number('uid', 99999999)
         person = one('SELECT * FROM users WHERE id=? AND role<>?', uid, HOD)
         check(person, 'Không tìm thấy tài khoản.')
-        team, shift, quota = field('team', 60), field('shift', 1), number('quota')
+        team, shift = field('team', 60), field('shift', 1)
         active = int('active' in request.form)
         check(shift in SHIFTS, 'Ca không hợp lệ.')
         if team != person['team'] or shift != person['shift'] or not active:
@@ -492,12 +494,9 @@ def manage(action):
             check(one('SELECT 1 FROM users WHERE id<>? AND role=? AND active=1 AND team=?', uid, SUP, person['team'])
                   or not one("SELECT 1 FROM requests WHERE team=? AND state='sup'", person['team']),
                   'Cần một Supervisor khác để tiếp nhận đơn đang chờ.')
-        check(not one(f"""SELECT 1 FROM days d JOIN requests r ON r.id=d.rid WHERE r.uid=? AND r.kind='AL'
-                        AND r.state IN {OPEN} GROUP BY substr(day,1,4) HAVING count(*)>?""", uid, quota),
-              'Hạn mức thấp hơn tổng số ngày đang chờ và đã duyệt trong một năm.')
         pw = password() if request.form.get('password') else person['password']
-        sql('''UPDATE users SET name=?,team=?,shift=?,quota=?,email=?,password=?,active=?,version=version+1
-               WHERE id=?''', field('name', 80), team, shift, quota, email(), pw, active, uid)
+        sql('''UPDATE users SET name=?,team=?,shift=?,email=?,password=?,active=?,version=version+1
+               WHERE id=?''', field('name', 80), team, shift, email(), pw, active, uid)
     else:
         abort(404)
 
@@ -584,13 +583,17 @@ def dashboard():
                     if loads[d, r['shift']] > limit[r['shift']]:
                         warnings.add((d, r['shift']))
     people = []
+    used = {}
+    if page == 'home' and u['role'] != HOD:
+        used = annual_used(m.year, u['id'])
     if page == 'team':
-        people = sql('SELECT id,name,code,email,role,team,shift,quota,active FROM users WHERE role<>? ORDER BY team,role DESC,name', HOD).fetchall()
+        used = annual_used(m.year)
+        people = sql('SELECT id,name,code,email,role,team,shift,active FROM users WHERE role<>? ORDER BY team,role DESC,name', HOD).fetchall()
     return render_template('dashboard.html', page=page, rows=rows, queue=queue, m=m, month=str(m)[:7],
                            prev=prev, nxt=nxt, limit=limit, loads=loads, by_day=by_day,
                            weeks=calendar.Calendar().monthdatescalendar(m.year, m.month),
                            holidays=[r[0] for r in sql('SELECT day FROM holidays ORDER BY day')],
-                           warnings=sorted(warnings), shift_minutes=shift_lengths(), people=people, bal=balance(u, m.year),
+                           warnings=sorted(warnings), shift_minutes=shift_lengths(), people=people, used=used,
                            stats=Counter(r['state'] for r in rows))
 
 

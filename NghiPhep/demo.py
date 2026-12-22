@@ -12,7 +12,7 @@ def seed(db, today):
         role = 'Head of Department' if i == 1 else 'Supervisor' if i <= 3 else 'Employee'
         db.execute('INSERT INTO users(id,code,name,password,role,team,shift,quota) VALUES(?,?,?,?,?,?,?,?)',
                    (i, code, name, pw, role, 'Kho xuất' if i in (3, 8, 9, 10) else 'Kho nhập',
-                    'ABCAABCAAD'[i-1], 12))
+                    'ABCAABCAAD'[i-1], 0))
     for n, (uid, day, count, kind, state) in enumerate([
         (6, 3, 2, 'SL', 'approved'), (7, 7, 3, 'AL', 'approved'), (8, 11, 1, 'UL', 'approved'),
         (4, 14, 2, 'AL', 'approved'), (5, 17, 1, 'SL', 'approved'), (9, 23, 2, 'AL', 'approved'),

@@ -49,20 +49,19 @@ async function estimate(form) {
     if (seq !== id) return;
     if (!data.error) duration.textContent = data.duration;
     area.textContent = data.error || (data.count + ' ngày × ' + data.daily + ' · Ca ' + data.shift +
-      (data.busy.length ? ' vượt ngưỡng nếu gửi đơn vào ' + data.busy.join(', ') : ' trong giới hạn') +
-      (form.elements.kind.value === 'AL' ? ' · Có thể đăng ký ' + data.available + ' ngày AL năm ' + start.slice(0,4) : ''));
+      (data.busy.length ? ' vượt ngưỡng nếu gửi đơn vào ' + data.busy.join(', ') : ' trong giới hạn'));
     area.classList.toggle('danger', Boolean(data.error || data.busy?.length));
   } catch {
     area.textContent = 'Chưa kiểm tra được. Hãy tải lại trang nếu phiên đăng nhập đã hết.';
   }
 }
 for (const form of document.querySelectorAll('.leave-form')) {
-  const {start, end, kind} = form.elements;
+  const {start, end} = form.elements;
   start.addEventListener('change', () => {
     if (start.value > end.value) end.value = start.value;
     estimate(form);
   });
-  for (const field of [end, kind]) field.addEventListener('change', () => estimate(form));
+  end.addEventListener('change', () => estimate(form));
 }
 function filter() {
   let count = 0;

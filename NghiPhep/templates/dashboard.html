@@ -55,7 +55,6 @@
 <input type="hidden" name="uid" value="{{ person.id }}"><label class="toggle"><input type="checkbox" name="active" {{ 'checked' if person.active }}> Đang hoạt động</label>{% endif %}
 <label>Nhóm<input required name="team" maxlength="60" list="teams" value="{{ person.team if person else '' }}"></label>
 <label>Ca<select name="shift">{% for s in shifts %}<option value="{{ s }}" {{ 'selected' if person and s==person.shift }}>Ca {{ shifts[s] }}</option>{% endfor %}</select></label>
-<label>Ngày phép mỗi năm<input type="number" required min="0" max="366" name="quota" value="{{ person.quota if person else 12 }}"></label>
 </div>
 <label>Email nhận thông báo (tùy chọn)<input name="email" type="email" value="{{ person.email if person else '' }}"></label>
 <label>{{ 'Đặt lại mật khẩu (để trống để giữ nguyên)' if person else 'Mật khẩu' }}<input type="password" name="password" minlength="10" maxlength="128" placeholder="Tối thiểu 10 ký tự" autocomplete="new-password" {{ 'required' if not person }}></label>
@@ -85,8 +84,8 @@
 </div></div>
 {% if page=='home' %}
 <div class="metrics">
-{% for key,label,value,kind in [('list','Tổng số đơn',rows|length,'blue'),('clock','Đang chờ',stats.sup+stats.hod,'amber'),('check','Đã duyệt',stats.approved,'green'),('warn','Ca vượt ngưỡng',warnings|length,'red') if head else ('calendar','Phép năm còn lại',bal[0] ~ '/' ~ u.quota,'violet')] %}
-<a href="{{ url('calendar' if key=='warn' else 'list') }}" class="panel metric {{ kind }}"><span>{{ icon(key) }}</span><div><p>{{ label }}</p><strong>{{ value }}</strong>{% if key=='calendar' %}<small>{{ bal[1] }} ngày chờ</small>{% endif %}</div></a>
+{% for key,label,value,kind in [('list','Tổng số đơn',rows|length,'blue'),('clock','Đang chờ',stats.sup+stats.hod,'amber'),('check','Đã duyệt',stats.approved,'green'),('warn','Ca vượt ngưỡng',warnings|length,'red') if head else ('calendar','Phép năm đã sử dụng',used.get(u.id, 0) ~ ' ngày','violet')] %}
+<a href="{{ url('calendar' if key=='warn' else 'list') }}" class="panel metric {{ kind }}"><span>{{ icon(key) }}</span><div><p>{{ label }}</p><strong>{{ value }}</strong>{% if key=='calendar' %}<small>Năm {{ m.year }}</small>{% endif %}</div></a>
 {% endfor %}
 </div>
 {% endif %}
@@ -117,7 +116,7 @@
 <section class="panel"><h2>Danh sách nhân sự</h2><p>Tạo Supervisor trước, sau đó thêm nhân viên có cùng tên nhóm.</p>
 <datalist id="teams">{% for team in people|map(attribute='team')|unique %}<option value="{{ team }}">{% endfor %}</datalist>
 {% for person in people %}
-<button class="request" data-open="p{{ person.id }}">{{ avatar(person.name) }}<span class="grow"><b>{{ person.name }}</b><small>{{ person.code }} · {{ person.role }}</small></span><span>{{ person.team }}<small>Ca {{ shifts[person.shift] }} · {{ person.quota }} ngày/năm</small></span>{% if not person.active %}Đã khóa{% endif %}{{ icon('next') }}</button>
+<button class="request" data-open="p{{ person.id }}">{{ avatar(person.name) }}<span class="grow"><b>{{ person.name }}</b><small>{{ person.code }} · {{ person.role }}</small></span><span>{{ person.team }}<small>Ca {{ shifts[person.shift] }} · Đã dùng {{ used.get(person.id, 0) }} ngày AL năm {{ m.year }}</small></span>{% if not person.active %}Đã khóa{% endif %}{{ icon('next') }}</button>
 {% call modal('p' ~ person.id,person.code ~ ' · ' ~ person.role) %}<form method="post" action="{{ action('edit') }}">{{ form('edit') }}{{ user_fields(person) }}</form>{% endcall %}
 {% else %}<div class="empty">Chưa có tài khoản nhân viên.</div>{% endfor %}</section>
 <div class="stack"><section class="panel"><h2>Giới hạn nghỉ theo ca</h2><p>Cảnh báo khi số người nghỉ vượt mức này.</p>

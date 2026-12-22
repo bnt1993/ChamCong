@@ -1,11 +1,12 @@
 import io
+from datetime import datetime
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from openpyxl import load_workbook
 
-from app import app, init, db, one, balance, attempts, EMP, SUP, now, migrate_requests
+from app import app, init, db, one, annual_used, attempts, EMP, SUP, now, migrate_requests
 
 
 class LeaveTest(unittest.TestCase):
@@ -30,7 +31,7 @@ class LeaveTest(unittest.TestCase):
         for code, role, team in [('S', SUP, 'North'), ('T', SUP, 'South'),
                                  ('A', EMP, 'North'), ('B', EMP, 'South')]:
             self.action(self.head, 'new', code=code, role=role, team=team, name='Name-' + code,
-                        password='test-pass-123', quota=4, shift='A')
+                        password='test-pass-123', shift='A')
         self.s, self.t, self.a, self.b = [self.login(c) for c in 'STAB']
 
     def login(self, code):
@@ -56,22 +57,24 @@ class LeaveTest(unittest.TestCase):
     def state(self, rid=1):
         return one('SELECT state FROM requests WHERE id=?', rid)[0]
 
-    def left(self):
-        return balance(one("SELECT * FROM users WHERE code='A'"), 2030)
+    def used(self, year=2030):
+        uid = one("SELECT id FROM users WHERE code='A'")[0]
+        with patch('app.now', return_value=datetime(2030, 12, 31)):
+            return annual_used(year, uid).get(uid, 0)
 
     def test_workflow_and_scope(self):
         self.apply(self.a)
         self.assertEqual(self.state(), 'sup')
-        self.assertEqual(self.left(), (4, 2))
+        self.assertEqual(self.used(), 0)
         self.assertEqual(self.action(self.t, 'approve', rid=1).status_code, 404)
         self.assertEqual(self.action(self.head, 'approve', rid=1).status_code, 403)
         self.assertEqual(self.action(self.a, 'approve', rid=1).status_code, 403)
         self.action(self.s, 'approve', rid=1)
         self.assertEqual(self.state(), 'hod')
-        self.assertEqual(self.left(), (4, 2))
+        self.assertEqual(self.used(), 0)
         self.assertEqual(self.action(self.s, 'approve', rid=1).status_code, 403)
         self.action(self.head, 'approve', rid=1)
-        self.assertEqual(self.left(), (2, 0))
+        self.assertEqual(self.used(), 2)
         self.assertEqual(self.state(), 'approved')
         self.action(self.head, 'approve', rid=1)
         self.action(self.a, 'cancel', rid=1)
@@ -83,10 +86,9 @@ class LeaveTest(unittest.TestCase):
         self.action(self.head, 'approve', rid=2)
         self.assertEqual(self.state(2), 'approved')
 
-    def test_cancel_reject_overlap_quota(self):
+    def test_cancel_reject_overlap(self):
         self.apply(self.a)
         self.apply(self.a, kind='SL')
-        self.apply(self.a, '2030-04-03', '2030-04-05')
         self.assertEqual(one('SELECT count(*) FROM requests')[0], 1)
         self.action(self.s, 'reject', rid=1, note='')
         self.assertEqual(self.state(), 'sup')
@@ -96,18 +98,18 @@ class LeaveTest(unittest.TestCase):
         self.action(self.s, 'approve', rid=2)
         self.action(self.a, 'cancel', rid=2)
         self.assertEqual(self.state(2), 'cancelled')
-        self.assertEqual(self.left(), (4, 0))
+        self.assertEqual(self.used(), 0)
         self.apply(self.a, kind='SL')
         self.action(self.s, 'approve', rid=3)
         self.action(self.head, 'reject', rid=3, note='Busy')
         self.assertEqual(self.state(3), 'rejected')
-        self.assertEqual(self.left(), (4, 0))
+        self.assertEqual(self.used(), 0)
 
     def test_shift_and_report(self):
         self.action(self.head, 'limits', A=1, B=2, C=3, D=4)
         self.action(self.head, 'holiday', day='2030-04-01')
         self.apply(self.a, '2030-03-30', '2030-04-02')
-        self.assertEqual(self.left(), (4, 2))  # Sun 31 + Mon 1 excluded
+        self.assertEqual(one('SELECT COUNT(*) FROM days')[0], 2)  # Sun 31 + Mon 1 excluded
         preview = self.b.get('/preview?start=2030-04-02&end=2030-04-02').json
         self.assertEqual(preview['busy'], ['02/04/2030 (2/1)'])
         self.apply(self.b, kind='SL')
@@ -133,14 +135,15 @@ class LeaveTest(unittest.TestCase):
             self.assertEqual(self.action(client, 'revise', **data).status_code, 404)
         self.action(self.head, 'limits', A=1, B=2, C=2, D=2)
         preview = self.a.get('/preview?rid=1&start=2030-04-01&end=2030-04-04').json
-        self.assertEqual((preview['available'], preview['busy']), (4, []))
+        self.assertNotIn('available', preview)
+        self.assertEqual(preview['busy'], [])
         self.action(self.a, 'revise', **data)
         updated = one('SELECT * FROM requests WHERE id=1')
         self.assertEqual(updated['revision'], 1)
         self.assertEqual(original['created'], updated['created'])
         self.assertEqual(updated['written_on'], '2030-03-15')
         self.assertEqual(updated['start_date'], '2030-03-31')  # Sunday retained on form
-        self.assertEqual(self.left(), (4, 4))
+        self.assertEqual(self.used(), 0)
         self.action(self.s, 'approve', rid=1, revision=0)
         self.assertEqual(self.state(), 'sup')
         self.action(self.s, 'approve', rid=1, revision=1)
@@ -149,7 +152,7 @@ class LeaveTest(unittest.TestCase):
         self.action(self.a, 'revise', **data)
         self.assertEqual(one('SELECT kind FROM requests WHERE id=1')[0], 'AL')
         self.action(self.head, 'approve', rid=1, revision=1)
-        self.assertEqual(self.left(), (0, 0))
+        self.assertEqual(self.used(), 4)
         wb = load_workbook(io.BytesIO(self.a.get('/report.xlsx?month=2030-04').data))
         detail = wb['Đơn nghỉ']
         self.assertEqual(detail['M2'].value.date().isoformat(), '2030-03-15')
@@ -162,11 +165,11 @@ class LeaveTest(unittest.TestCase):
     def test_revise_validation_and_direct_supervisor_request(self):
         self.apply(self.a)
         self.apply(self.a, '2030-04-06', '2030-04-06', 'SL')
-        data = dict(rid=1, start='2030-04-01', end='2030-04-05', kind='AL', reason='Too many days')
+        data = dict(rid=1, start='2030-04-05', end='2030-04-01', kind='AL', reason='Reversed dates')
         self.action(self.a, 'revise', **data)
         data.update(start='2030-04-06', end='2030-04-06', kind='SL')
         self.action(self.a, 'revise', **data)
-        self.assertEqual(self.left(), (4, 2))
+        self.assertEqual(self.used(), 0)
         self.assertEqual(one('SELECT revision FROM requests WHERE id=1')[0], 0)
         self.action(self.a, 'cancel', rid=1)
         self.action(self.a, 'revise', **data)
@@ -188,7 +191,7 @@ class LeaveTest(unittest.TestCase):
         for shift, label, expected in [('A', '1', '17 giờ'), ('B', '2', '17 giờ'),
                                        ('C', 'HC1', '17 giờ'), ('D', 'HC2', '19 giờ')]:
             self.action(self.head, 'edit', uid=uid, name='Name-A', team='North', active='on',
-                        shift=shift, quota=4)
+                        shift=shift)
             self.a = self.login('A')
             data = self.a.get('/preview?start=2030-03-30&end=2030-04-02').json
             self.assertEqual((data['shift'], data['count'], data['duration']), (label, 2, expected))
@@ -204,7 +207,7 @@ class LeaveTest(unittest.TestCase):
             self.assertEqual(detail['P2'].value, 9.5)
             self.assertEqual(book['Tổng hợp']['H2'].value, 9.5)
             self.assertEqual(book['Theo ngày']['H2'].value, 9.5)
-        self.assertEqual(self.left(), (2, 0))
+        self.assertEqual(self.used(), 2)
 
     def test_shift_changes_only_affect_new_requests(self):
         self.apply(self.a)
@@ -242,6 +245,47 @@ class LeaveTest(unittest.TestCase):
                              ('2030-04-08', '2030-04-10', '2030-04-12', 0))
         self.assertIn('19 giờ', self.a.get('/?page=list&month=2030-04').text)
 
+    def test_used_days_by_year_and_person(self):
+        # An older account can have a stored allowance. It no longer limits applications.
+        with db():
+            db().execute("UPDATE users SET quota=1 WHERE code='A'")
+        self.action(self.head, 'holiday', day='2030-04-01')
+        self.apply(self.a, '2030-03-30', '2030-04-04')
+        self.action(self.s, 'approve', rid=1)
+        self.action(self.head, 'approve', rid=1)
+        self.assertEqual(self.used(), 4)  # 30 March and 2–4 April
+        self.apply(self.a, '2030-03-28', '2030-03-29', 'SL')
+        self.action(self.s, 'approve', rid=2)
+        self.action(self.head, 'approve', rid=2)
+        self.apply(self.s, '2030-03-30', '2030-03-30')
+        self.action(self.head, 'approve', rid=3)
+        self.apply(self.a, '2029-01-02', '2029-01-02')
+        self.action(self.s, 'approve', rid=4)
+        self.action(self.head, 'approve', rid=4)
+        self.assertEqual(self.used(2029), 1)
+        self.assertEqual(self.used(), 4)
+        with patch('app.now', return_value=datetime(2030, 4, 2, 10)):
+            home = self.a.get('/?month=2030-06').text
+            self.assertIn('Phép năm đã sử dụng</p><strong>2 ngày</strong>', home)
+            self.assertNotIn('Phép năm còn lại', home)
+            self.assertIn('Phép năm đã sử dụng</p><strong>1 ngày</strong>', self.s.get('/?month=2030-04').text)
+            self.assertIn('Phép năm đã sử dụng</p><strong>0 ngày</strong>', self.b.get('/?month=2030-04').text)
+            team = self.head.get('/?page=team&month=2030-04').text
+            self.assertIn('Đã dùng 2 ngày AL năm 2030', team)
+            self.assertNotIn('name="quota"', team)
+        with patch('app.now', return_value=datetime(2029, 12, 31)):
+            self.assertEqual(annual_used(2030), {})
+
+    def test_long_leave_without_annual_limit(self):
+        self.apply(self.a, '2030-04-01', '2030-04-19')
+        self.assertEqual(self.state(), 'sup')
+        self.action(self.a, 'revise', rid=1, start='2030-04-01', end='2030-04-20',
+                    reason='Change dates', kind='AL', written_on='2030-03-26')
+        self.assertEqual(self.used(), 0)
+        self.action(self.s, 'approve', rid=1, revision=1)
+        self.action(self.head, 'approve', rid=1, revision=1)
+        self.assertEqual(self.used(), 18)
+
     def test_manage_and_access(self):
         self.assertEqual(self.a.get('/?page=review').status_code, 403)
         self.assertEqual(self.s.get('/?page=team').status_code, 403)
@@ -249,7 +293,7 @@ class LeaveTest(unittest.TestCase):
         self.assertEqual(self.a.post('/action/apply').status_code, 400)
         self.assertEqual(self.apply(self.head).status_code, 403)
         uid = one("SELECT id FROM users WHERE code='A'")[0]
-        self.action(self.head, 'edit', uid=uid, name='Name-A', team='North', shift='D', quota=6)
+        self.action(self.head, 'edit', uid=uid, name='Name-A', team='North', shift='D')
         self.assertEqual(self.a.get('/').status_code, 302)
         self.assertEqual(app.test_client().get('/report.xlsx').status_code, 302)
         self.assertEqual(one('SELECT shift FROM users WHERE id=?', uid)[0], 'D')
