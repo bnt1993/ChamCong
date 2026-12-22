@@ -23,15 +23,18 @@ class LeaveTest(unittest.TestCase):
         mock = patch('app.notify')
         mock.start()
         self.addCleanup(mock.stop)
-        self.head = app.test_client()
-        self.head.get('/login')
-        resp = self.submit(self.head, '/login', name='Head', code='H', setup=app.config['SETUP'],
+        self.admin = app.test_client()
+        self.admin.get('/login')
+        resp = self.submit(self.admin, '/login', name='Admin', code='ROOT', setup=app.config['SETUP'],
                            password='test-pass-123')
         self.assertEqual(resp.status_code, 302)
         for code, role, team in [('S', SUP, 'North'), ('T', SUP, 'South'),
-                                 ('A', EMP, 'North'), ('B', EMP, 'South')]:
-            self.action(self.head, 'new', code=code, role=role, team=team, name='Name-' + code,
+                                 ('A', EMP, 'North'), ('B', EMP, 'South'), ('H', 'Head of Department', 'Head')]:
+            self.action(self.admin, 'new', code=code, role=role, team=team, name='Head' if code == 'H' else 'Name-' + code,
                         password='test-pass-123', shift='A')
+        with db():
+            db().execute('UPDATE users SET must_change=0')
+        self.head = self.login('H')
         self.s, self.t, self.a, self.b = [self.login(c) for c in 'STAB']
 
     def login(self, code):
@@ -151,8 +154,8 @@ class LeaveTest(unittest.TestCase):
         self.assertEqual(self.used(), 0)
 
     def test_shift_and_report(self):
-        self.action(self.head, 'limits', A=1, B=2, C=3, D=4)
-        self.action(self.head, 'holiday', day='2030-04-01')
+        self.action(self.admin, 'limits', A=1, B=2, C=3, D=4)
+        self.action(self.admin, 'holiday', day='2030-04-01')
         self.apply(self.a, '2030-03-30', '2030-04-02')
         self.assertEqual(one('SELECT COUNT(*) FROM days')[0], 2)  # Sun 31 + Mon 1 excluded
         preview = self.b.get('/preview?start=2030-04-02&end=2030-04-02').json
@@ -178,7 +181,7 @@ class LeaveTest(unittest.TestCase):
         self.assertEqual(self.action(self.head, 'revise', **data).status_code, 403)
         for client in (self.b, self.s):
             self.assertEqual(self.action(client, 'revise', **data).status_code, 404)
-        self.action(self.head, 'limits', A=1, B=2, C=2, D=2)
+        self.action(self.admin, 'limits', A=1, B=2, C=2, D=2)
         preview = self.a.get('/preview?rid=1&start=2030-04-01&end=2030-04-04').json
         self.assertNotIn('available', preview)
         self.assertEqual(preview['busy'], [])
@@ -230,11 +233,11 @@ class LeaveTest(unittest.TestCase):
         self.assertNotIn('data-open="edit3"', page)
 
     def test_hours_across_shifts_and_months(self):
-        self.action(self.head, 'holiday', day='2030-04-01')
+        self.action(self.admin, 'holiday', day='2030-04-01')
         uid = one("SELECT id FROM users WHERE code='A'")[0]
         for shift, label, expected in [('A', '1', '17 giờ'), ('B', '2', '17 giờ'),
                                        ('C', 'HC1', '17 giờ'), ('D', 'HC2', '19 giờ')]:
-            self.action(self.head, 'edit', uid=uid, name='Name-A', team='North', active='on',
+            self.action(self.admin, 'edit', uid=uid, name='Name-A', team='North', active='on',
                         shift=shift)
             self.a = self.login('A')
             data = self.a.get('/preview?start=2030-03-30&end=2030-04-02').json
@@ -257,7 +260,7 @@ class LeaveTest(unittest.TestCase):
         values = {f'hours_{s}': '7' for s in 'ABCD'}
         values.update({f'minutes_{s}': '45' for s in 'ABCD'})
         self.assertEqual(self.action(self.s, 'hours', **values).status_code, 403)
-        self.action(self.head, 'hours', **values)
+        self.action(self.admin, 'hours', **values)
         self.assertEqual(one("SELECT minutes FROM shift_duration WHERE shift='A'")[0], 465)
         self.action(self.a, 'revise', rid=1, start='2030-04-01', end='2030-04-03',
                     reason='Change dates', kind='AL', written_on='2030-03-26')
@@ -292,7 +295,7 @@ class LeaveTest(unittest.TestCase):
         # An older account can have a stored allowance. It no longer limits applications.
         with db():
             db().execute("UPDATE users SET quota=1 WHERE code='A'")
-        self.action(self.head, 'holiday', day='2030-04-01')
+        self.action(self.admin, 'holiday', day='2030-04-01')
         self.apply(self.a, '2030-03-30', '2030-04-04')
         self.action(self.s, 'approve', rid=1)
         self.assertEqual(self.used(), 4)  # 30 March and 2–4 April
@@ -310,7 +313,7 @@ class LeaveTest(unittest.TestCase):
             self.assertNotIn('Phép năm còn lại', home)
             self.assertIn('Phép năm đã sử dụng</p><strong>1 ngày</strong>', self.s.get('/?month=2030-04').text)
             self.assertIn('Phép năm đã sử dụng</p><strong>0 ngày</strong>', self.b.get('/?month=2030-04').text)
-            team = self.head.get('/?page=team&month=2030-04').text
+            team = self.admin.get('/?page=team&month=2030-04').text
             self.assertIn('Đã dùng 2 ngày AL năm 2030', team)
             self.assertNotIn('name="quota"', team)
         with patch('app.now', return_value=datetime(2029, 12, 31)):
@@ -332,10 +335,111 @@ class LeaveTest(unittest.TestCase):
         self.assertEqual(self.a.post('/action/apply').status_code, 400)
         self.assertEqual(self.apply(self.head).status_code, 403)
         uid = one("SELECT id FROM users WHERE code='A'")[0]
-        self.action(self.head, 'edit', uid=uid, name='Name-A', team='North', shift='D')
+        self.action(self.admin, 'edit', uid=uid, name='Name-A', team='North', shift='D')
         self.assertEqual(self.a.get('/').status_code, 302)
         self.assertEqual(app.test_client().get('/report.xlsx').status_code, 302)
         self.assertEqual(one('SELECT shift FROM users WHERE id=?', uid)[0], 'D')
+
+
+    def test_import_access_and_password(self):
+        for client in [self.head,self.a,self.s]:
+            self.assertEqual(client.get('/staff/template.xlsx').status_code,403)
+            self.assertEqual(self.submit(client,'/staff/import').status_code,403)
+            self.assertEqual(self.action(client,'new').status_code,403)
+        template = self.admin.get('/staff/template.xlsx')
+        book = load_workbook(io.BytesIO(template.data))
+        sheet = book.active
+        self.assertEqual([c.value for c in sheet[1]], ['ID','Họ và Tên','Khu vực','Nhóm','Bộ phận'])
+        def upload():
+            data = io.BytesIO()
+            book.save(data)
+            data.seek(0)
+            return self.submit(self.admin,'/staff/import',shift='D',staff=(data,'staff.xlsx'))
+        for i in (2,3):
+            for n,v in enumerate(['0012','Nguyễn Hương','Kho','Ca 2','BP'],1):
+                sheet.cell(i,n,v)
+        self.assertEqual(upload().status_code,302)
+        for bad in ['a', '=1+1', None]:
+            sheet['A3'] = bad
+            self.assertEqual(upload().status_code,302)
+            self.assertFalse(one("SELECT id FROM users WHERE code='0012'"))
+        sheet['A3'] = '0013'
+        response = upload()
+        credentials = load_workbook(io.BytesIO(response.data)).active
+        self.assertEqual(credentials['A2'].value,'0012')
+        pw = credentials['C2'].value
+        self.assertNotEqual(pw,credentials['C3'].value)
+        row = one("SELECT * FROM users WHERE code='0012'")
+        self.assertEqual((row['shift'],row['role'],row['must_change']),('D',EMP,1))
+        self.assertNotEqual(row['password'],pw)
+        client = app.test_client()
+        client.get('/login')
+        self.submit(client,'/login',code='0012',password=pw)
+        self.assertEqual(client.get('/report.xlsx').location,'/first-password')
+        self.action(client,'password',old=pw,password='changed-pass')
+        self.assertEqual(client.get('/').status_code,200)
+
+    def test_groups_departments_and_admin(self):
+        self.apply(self.b)
+        self.assertEqual(self.action(self.admin,'approve',rid=1).status_code,404)
+        self.assertEqual(self.apply(self.admin).status_code,403)
+        self.assertEqual(self.admin.get('/report.xlsx').status_code,403)
+        self.action(self.admin,'edit',uid=2,name='Name-S',team='North',active='on',shift='A',groups='5')
+        self.assertEqual(self.s.get('/').status_code,302)
+        self.s=self.login('S')
+        self.action(self.s,'approve',rid=1)
+        self.assertEqual(self.state(1),'approved')
+        self.action(self.admin,'edit',uid=4,name='Name-A',team='North',active='on',shift='A',area='Other')
+        self.a=self.login('A')
+        self.apply(self.a)
+        self.assertFalse(one('SELECT 1 FROM requests WHERE uid=4'))
+        for uid in (2,4):
+            self.action(self.admin,'edit',uid=uid,name='User',team='North',active='on',shift='A',department='Other',area='B')
+        self.a=self.login('A')
+        self.apply(self.a)
+        self.assertEqual(self.state(2),'sup')
+        self.assertNotIn('data-open="r2"',self.head.get('/?page=list&month=2030-04').text)
+        self.assertEqual(self.action(self.head,'approve',rid=2).status_code,404)
+        self.action(self.admin,'edit',uid=2,name='User',team='North',active='on',shift='A',role=EMP)
+        self.assertEqual(one('SELECT role FROM users WHERE id=2')[0],SUP)
+        self.action(self.admin,'edit',uid=1,name='Root',team='North',active='on',shift='A',role=EMP)
+        self.assertEqual(one('SELECT role FROM users WHERE id=1')[0],'Admin')
+
+    def test_promotion_and_history(self):
+        self.apply(self.a)
+        self.action(self.s,'approve',rid=1)
+        self.action(self.admin,'edit',uid=2,name='Name-S',team='North',active='on',shift='A',role='Head of Department')
+        self.assertEqual(one('SELECT role FROM users WHERE id=2')[0],'Head of Department')
+        self.assertEqual(one("SELECT actor_role FROM events WHERE actor=2")[0],SUP)
+        self.assertIn('Name-S', self.a.get('/?page=list&month=2030-04').text)
+        self.action(self.admin,'edit',uid=5,name='Name-B',team='South',active='on',shift='A',role=SUP)
+        self.b=self.login('B')
+        self.apply(self.b)
+        self.assertEqual(self.state(2),'hod')
+
+    def test_shared_calendar(self):
+        self.apply(self.a)
+        for client in (self.s,self.head,self.a):
+            self.assertEqual(self.action(client,'holiday',day='2030-04-01').status_code,403)
+        self.action(self.admin,'holiday',day='2030-03-31',until='2030-04-01',name='Nghỉ chung',kind='public')
+        self.action(self.admin,'holiday',day='2030-12-31',until='2031-01-01',name='Cuối năm',kind='company')
+        for client in [self.a,self.b,self.s,self.head,self.admin]:
+            month = client.get('/?page=calendar&month=2030-04').text
+            year = client.get('/?page=calendar&month=2030-04&view=year').text
+            self.assertIn('Nghỉ chung',month)
+            self.assertNotIn('Cuối năm',month)
+            self.assertIn('Cuối năm',year)
+            self.assertEqual(year.count('class="panel mini"'),12)
+            self.assertEqual('id="schedule"' in year,client==self.admin)
+        self.action(self.s,'approve',rid=1)
+        self.assertEqual(self.state(),'sup')
+        self.action(self.s,'approve',rid=1,revision=1)
+        self.assertEqual(self.used(),1)
+        self.action(self.admin,'holiday',day='2030-04-01',remove=1)
+        self.assertEqual(self.used(),2)
+        self.action(self.admin,'holiday',day='2030-04-01',until='2030-04-02',name='Đổi lịch')
+        self.assertEqual(self.used(),0)
+        self.assertIn('0 giờ', self.a.get('/?page=list&month=2030-04').text)
 
 
 if __name__ == '__main__':

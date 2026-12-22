@@ -1,0 +1,75 @@
+<div class="metrics">
+{% for role,color,ico in [(EMP,'blue','user'),(SUP,'violet','team'),(HOD,'green','review'),(ADMIN,'amber','check')] %}
+<button class="panel metric {{ color }}" data-role-filter="{{ role }}"><span>{{ icon(ico) }}</span><div><p>{{ role }}</p><strong>{{ people|selectattr('role','eq',role)|list|length }}</strong></div></button>
+{% endfor %}
+</div>
+<section class="panel directory">
+<div class="row"><h2>Danh sách nhân sự</h2><button data-open="settings">{{ icon('clock') }} Cài đặt ca</button></div>
+<div class="filters">
+<input id="filter" placeholder="Tìm ID, tên, khu vực, nhóm, bộ phận…" aria-label="Tìm nhân sự">
+<select id="filter-state" aria-label="Vai trò"><option value="">Tất cả vai trò</option>{% for role in roles %}<option>{{ role }}</option>{% endfor %}</select>
+<select id="filter-shift" aria-label="Bộ phận"><option value="">Tất cả bộ phận</option>{% for d in people|map(attribute='department')|unique(case_sensitive=True) %}<option>{{ d }}</option>{% endfor %}</select></div>
+<div class="table-wrap"><table class="leave-table staff"><thead><tr><th>Nhân sự</th><th>Vai trò</th><th>Bộ phận</th><th>Khu vực · Nhóm</th><th>Ca</th><th>Trạng thái</th><th></th></tr></thead>
+<tbody id="results">
+{% for p in people %}
+<tr data-state="{{ p.role }}" data-shift="{{ p.department }}" data-search="{{ p.code }} {{ p.name }} {{ p.department }} {{ p.area }} {{ p.team }} {% for a,t in p.groups %}{{ a }} {{ t }} {% endfor %}">
+<td><b>{{ p.name }}</b><small>{{ p.code }}</small></td>
+<td><span class="role-pill {{ 'lead' if p.role==SUP else 'boss' if p.role==HOD else 'admin' if p.role==ADMIN }}">{{ p.role }}</span></td>
+<td data-label="Bộ phận">{{ p.department }}</td>
+<td data-label="Khu vực · Nhóm">{{ p.area }} · {{ p.team }}{% for a,t in p.groups %}<small>+ {{ a }} · {{ t }}</small>{% endfor %}</td>
+<td data-label="Ca">{% if p.role in [EMP,SUP] %}{{ shifts[p.shift] }}<small>Đã dùng {{ used.get(p.id,0) }} ngày AL năm {{ m.year }}</small>{% else %}—{% endif %}</td>
+<td data-label="Trạng thái"><span class="dot {{ 'locked' if not p.active else 'temp' if p.must_change }}"></span>{{ 'Đã khóa' if not p.active else 'Mật khẩu tạm' if p.must_change else 'Hoạt động' }}</td>
+<td><button data-open="person" data-person='{{ p|tojson }}'>Phân quyền {{ icon('next') }}</button></td></tr>
+{% endfor %}
+</tbody></table></div>
+<div class="empty" id="none" hidden>Không tìm thấy nhân sự phù hợp.</div>
+</section>
+
+{% call modal('import','Nhập nhân sự từ Excel') %}
+<p>Điền đủ ID, Họ và Tên, Khu vực, Nhóm và Bộ phận. Tối đa 200 người mỗi lần. Giữ số 0 đầu của ID bằng định dạng văn bản.</p>
+<a class="btn template" href="/staff/template.xlsx">{{ icon('down') }} Tải file mẫu Excel</a>
+<form method="post" enctype="multipart/form-data" action="/staff/import" id="upload">{{ token() }}
+<label>Tệp nhân sự (.xlsx)<input type="file" name="staff" required accept=".xlsx"></label>
+<label>Ca áp dụng khi nhập<select name="shift">{% for s,v in shifts.items() %}<option value="{{ s }}">Ca {{ v }}</option>{% endfor %}</select></label>
+<div class="alert">Tài khoản mới có quyền Employee. File mật khẩu tạm sẽ tải xuống một lần. Chỉ gửi riêng mật khẩu cho từng người.</div>
+<button class="primary">Nhập và tải tài khoản</button></form>
+{% endcall %}
+
+{% for key in ['area','department','team'] %}
+<datalist id="{{ key }}s">{% for v in people|map(attribute=key)|unique(case_sensitive=True) %}<option value="{{ v }}">{% endfor %}</datalist>{% endfor %}
+{% call modal('person','Thêm nhân sự') %}
+<form method="post" data-new="{{ action('new') }}" data-edit="{{ action('edit') }}" id="person-form">{{ form('new') }}
+<input type="hidden" name="uid">
+<div class="two">
+<label>ID<input required name="code" maxlength="32" pattern="[A-Za-z0-9_.\-]+"></label>
+<label>Họ và Tên<input required name="name" maxlength="80"></label>
+<label>Vai trò<select name="role">{% for r in roles %}<option>{{ r }}</option>{% endfor %}</select></label>
+<label>Bộ phận<input required name="department" list="departments" maxlength="60"></label>
+<label>Khu vực<input required name="area" list="areas" maxlength="60"></label>
+<label>Nhóm<input required name="team" list="teams" maxlength="60"></label>
+<label>Ca<select name="shift">{% for s,v in shifts.items() %}<option value="{{ s }}">Ca {{ v }}</option>{% endfor %}</select></label>
+<label class="toggle"><input type="checkbox" name="active" checked> Hoạt động</label>
+</div>
+<div class="alert" id="assignment" hidden>Supervisor duyệt nhóm chính ở trên. Chọn thêm nhóm trong cùng bộ phận nếu cần.
+<div class="group-list">{% for gr in groups %}
+<label class="toggle" data-dept="{{ gr.department }}" data-area="{{ gr.area }}" data-team="{{ gr.team }}"><input type="checkbox" name="groups" value="{{ gr.id }}">{{ gr.area }} · {{ gr.team }}</label>
+{% endfor %}</div></div>
+<label>Email nhận thông báo (tùy chọn)<input name="email" type="email"></label>
+<label>Mật khẩu tạm<input type="password" name="password" minlength="10" maxlength="128" autocomplete="new-password"></label>
+<button class="primary">{{ icon('check') }} Lưu tài khoản</button>
+</form>
+{% endcall %}
+{% call modal('settings','Cài đặt ca') %}
+<div class="stack"><section class="panel"><h2>Giới hạn nghỉ theo ca</h2><p>Cảnh báo khi số người nghỉ vượt mức này.</p>
+<form method="post" action="{{ action('limits') }}">{{ form('limits') }}<div class="two">{% for s in shifts %}<label>Ca {{ shifts[s] }}<input required type="number" name="{{ s }}" min="0" max="9999" value="{{ limit[s] }}"></label>{% endfor %}</div><button class="primary">Lưu giới hạn</button></form></section>
+<section class="panel"><h2>Thời lượng nghỉ mỗi ca</h2>
+<p>Mỗi ngày nghỉ trọn ca được tính theo số giờ và phút dưới đây. Thay đổi áp dụng cho đơn mới.</p>
+<form method="post" action="{{ action('hours') }}">{{ form('hours') }}
+{% for s in shifts %}
+<div class="shift-line"><b>Ca {{ shifts[s] }}</b>
+<label>Giờ<input type="number" name="hours_{{ s }}" required min="0" max="24" value="{{ shift_minutes[s] // 60 }}"></label>
+<label>Phút<input type="number" name="minutes_{{ s }}" required min="0" max="59" value="{{ shift_minutes[s] % 60 }}"></label></div>
+{% endfor %}
+<button class="primary">Lưu thời lượng</button>
+</form></section>
+</div>{% endcall %}

@@ -3,7 +3,7 @@
 <main class="login">
 <section class="sky">
 {{ brand() }}
-<div><div class="kicker">QUẢN LÝ NGHỈ PHÉP</div><h1>Chủ động lên lịch.<br>Yên tâm nghỉ ngơi.</h1></div>
+<div><h1>Chủ động lên lịch.<br>Yên tâm nghỉ ngơi.</h1></div>
 <svg viewBox="0 0 600 410" aria-hidden="true">
 <defs><linearGradient id="sun" x2="0" y2="1"><stop stop-color="#ffde94"/><stop offset="1" stop-color="#ff9869"/></linearGradient></defs>
 <circle cx="406" cy="209" r="103" fill="url(#sun)"/>
@@ -18,16 +18,17 @@
 </section>
 <section class="signin"><form method="post">
 {{ token() }}
-<div class="kicker">BNT WORKS &nbsp; / &nbsp; NGHỈ PHÉP</div>
-<h1>{{ 'Tạo trưởng bộ phận' if setup else 'Đăng nhập' }}</h1>
+<div class="kicker">QUẢN LÝ NGHỈ PHÉP</div>
+<h1>{{ 'Tạo Admin' if setup else 'Đăng nhập' }}</h1>
 {% if error %}<div class="alert error">{{ error }}</div>{% endif %}
 {% if setup %}<label>Mã khởi tạo trong cửa sổ máy chủ<input name="setup" required></label>
 <label>Họ và tên<input name="name" required maxlength="80"></label>
 <label>Email nhận thông báo (tùy chọn)<input type="email" name="email"></label>{% endif %}
-<label>Mã nhân viên<input name="code" required maxlength="32" autocomplete="username" placeholder="Nhập mã nhân viên" value="{{ 'HOD' if demo else '' }}"></label>
+<label>Mã nhân viên<input name="code" required maxlength="32" autocomplete="username" placeholder="Nhập mã nhân viên" value="{{ 'ADMIN' if demo else '' }}"></label>
 <label>Mật khẩu<input type="password" minlength="{{ 10 if setup else 1 }}" maxlength="128" required name="password" placeholder="{{ 'Tối thiểu 10 ký tự' if setup else 'Nhập mật khẩu' }}" autocomplete="{{ 'new-password' if setup else 'current-password' }}"></label>
 <button class="primary">{{ 'Tạo tài khoản' if setup else 'Đăng nhập' }} {{ icon('next') }}</button>
-{% if demo %}<div class="alert">Bản thử nghiệm · Chọn mã để đăng nhập<br><b>HOD</b> · <b>SUP</b> · <b>NV01</b><br>Mật khẩu chung <b>Demo@12345</b></div>{% endif %}
+{% if g.can_setup %}<a class="setup" href="/login?setup=1">Khởi tạo Admin bằng mã máy chủ</a>{% endif %}
+{% if demo %}<div class="alert">Bản thử nghiệm · Chọn mã để đăng nhập<br><b>ADMIN</b> · <b>HOD</b> · <b>SUP</b> · <b>NV01</b><br>Mật khẩu chung <b>Demo@12345</b></div>{% endif %}
 </form></section>
 </main>
 {% endblock %}

@@ -2,7 +2,8 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Nghỉ phép · BNT Works</title>
+<title>Quản lý nghỉ phép</title>
+<link rel="icon" href="/static/nghiphep.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/style.css">
 <script defer src="/static/app.js"></script>
 </head>
@@ -24,7 +25,7 @@
 'user':'M20 21a8 6 0 0 0-16 0M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0'} %}
 <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ paths[key] }}"/></svg>
 {%- endmacro %}
-{% macro brand() %}<div class="brand"><span>{{ icon('plane') }}</span>BNT Works</div>{% endmacro %}
+{% macro brand() %}<div class="brand"><img src="/static/nghiphep.svg" width="40" height="40" alt="">Quản lý nghỉ phép</div>{% endmacro %}
 {% macro avatar(name) %}<span class="avatar">{{ name.split()[0][0] }}{{ name.split()[-1][0] }}</span>{% endmacro %}
 {% macro token() %}<input type="hidden" name="csrf" value="{{ session.csrf }}">{% endmacro %}
 {% block body %}{% endblock %}

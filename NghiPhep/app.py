@@ -1,5 +1,6 @@
-"""BNT Works • Nghỉ phép. One database per department."""
+"""Quản lý nghỉ phép."""
 import calendar
+from staff_excel import read_staff, workbook
 import io
 import os
 import re
@@ -25,6 +26,8 @@ FROZEN = getattr(sys, 'frozen', False)
 # PyInstaller extracts resources to a temporary folder on each launch.
 DATA_ROOT = Path(sys.executable).resolve().parent if FROZEN else ROOT
 HOD, SUP, EMP = 'Head of Department', 'Supervisor', 'Employee'
+ADMIN = 'Admin'
+ROLES = (EMP, SUP, HOD, ADMIN)
 VN = timezone(timedelta(hours=7))
 STATES = dict(sup='Chờ Supervisor', hod='Chờ trưởng bộ phận', approved='Đã duyệt',
               rejected='Từ chối', cancelled='Đã hủy')
@@ -37,7 +40,7 @@ OPEN = "('sup','hod','approved')"
 app = Flask(__name__, root_path=str(ROOT))
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax',
                   SESSION_COOKIE_SECURE=os.getenv('LEAVE_HTTPS') == '1',
-                  PERMANENT_SESSION_LIFETIME=timedelta(hours=8), MAX_CONTENT_LENGTH=32768)
+                  PERMANENT_SESSION_LIFETIME=timedelta(hours=8), MAX_CONTENT_LENGTH=5*1024*1024)
 attempts = {}
 
 
@@ -71,7 +74,40 @@ def one(query, *args):
     return sql(query, *args).fetchone()
 
 
+def migrate_staff(schema):
+    # Rebuild only the original table to widen the role constraint. Preserve all IDs.
+    if 'area' not in {r['name'] for r in sql('PRAGMA table_info(users)')}:
+        sql(schema.split(';', 1)[0].replace('IF NOT EXISTS users(', 'users_new('))
+        cols = 'id,code,name,password,version,role,team,shift,quota,email,active'
+        sql(f'INSERT INTO users_new({cols}) SELECT {cols} FROM users')
+        sql('DROP TABLE users')
+        sql('ALTER TABLE users_new RENAME TO users')
+    if 'kind' not in {r['name'] for r in sql('PRAGMA table_info(holidays)')}:
+        sql("ALTER TABLE holidays ADD COLUMN kind TEXT NOT NULL DEFAULT 'company'")
+        sql("ALTER TABLE holidays ADD COLUMN name TEXT NOT NULL DEFAULT 'Nghỉ công ty'")
+    sql("""CREATE VIEW IF NOT EXISTS supervisors AS
+           SELECT id,department,area,team,email FROM users WHERE active=1 AND role='Supervisor'
+           UNION ALL SELECT u.id,u.department,x.area,x.team,u.email FROM users u
+           JOIN extra_groups x ON u.id=x.uid WHERE u.active=1 AND u.role='Supervisor'""")
+    snapshot('events', 'actor', {'actor_role': 'role'})
+
+
+def snapshot(table, owner, fields):
+    # Preserve the signer's role and the owner's scope across later transfers.
+    columns = {c['name'] for c in sql(f'PRAGMA table_info({table})')}
+    assignments = []
+    for name, source in fields.items():
+        expr = f'{name}=(SELECT {source} FROM users WHERE id={table}.{owner})'
+        if name not in columns:
+            sql(f'ALTER TABLE {table} ADD COLUMN {name} TEXT')
+            sql(f'UPDATE {table} SET {expr}')
+        assignments.append(expr)
+    sql(f"""CREATE TRIGGER IF NOT EXISTS capture_{table} AFTER INSERT ON {table}
+            BEGIN UPDATE {table} SET {','.join(assignments)} WHERE id=new.id; END""")
+
+
 def migrate_requests():
+    snapshot('requests', 'uid', {'owner_role':'role', 'area':'area', 'department':'department'})
     # V1 stored the submission clock and billable days, not the original range.
     columns = {c['name'] for c in sql('PRAGMA table_info(requests)')}
     if 'daily_minutes' not in columns:
@@ -96,11 +132,11 @@ def migrate_approvals():
     sql("""UPDATE requests AS r
            SET state=CASE WHEN EXISTS (
                SELECT 1 FROM events e JOIN users a ON a.id=e.actor
-               WHERE e.rid=r.id AND e.action='Duyệt bước 1' AND a.role=?
+               WHERE e.rid=r.id AND e.action='Duyệt bước 1' AND e.actor_role=?
                  AND e.actor<>r.uid AND e.id=(SELECT MAX(id) FROM events WHERE rid=r.id)
            ) THEN 'approved' ELSE 'sup' END,
            revision=revision+1
-           WHERE r.state='hod' AND r.uid IN (SELECT id FROM users WHERE role=?)""", SUP, EMP)
+           WHERE r.state='hod' AND r.owner_role=?""", SUP, EMP)
 
 
 def init(folder=None, demo=False):
@@ -109,16 +145,25 @@ def init(folder=None, demo=False):
     app.config.update(DB=folder / ('demo.db' if demo else 'leave.db'), DEMO=demo,
                       SECRET_KEY=secrets.token_hex(32), SETUP=secrets.token_hex(5))
     with app.app_context(), db():
-        db().executescript((ROOT / 'schema.sql').read_text(encoding='utf-8'))
+        schema = (ROOT / 'schema.sql').read_text(encoding='utf-8')
+        db().executescript(schema)
+        db().execute('PRAGMA foreign_keys=OFF')
         db().execute('BEGIN IMMEDIATE')
+        migrate_staff(schema)
         migrate_requests()
         migrate_approvals()
-        if not one('SELECT 1 FROM users'):
+        if not one('SELECT 1 FROM users WHERE role=?', ADMIN):
             if demo:
-                from demo import seed
-                seed(db(), now().date())
+                from demo import seed, add_admin
+                if not one('SELECT 1 FROM users'):
+                    seed(db(), now().date())
+                add_admin(db(), now().date())
             else:
                 print('Ma khoi tao / Setup code:', app.config['SETUP'], flush=True)
+        if one('PRAGMA foreign_key_check'):
+            raise RuntimeError('Kiểm tra liên kết dữ liệu thất bại.')
+        db().commit()
+        db().execute('PRAGMA foreign_keys=ON')
 
 
 def check(ok, message):
@@ -187,6 +232,11 @@ def guard():
         return redirect(url_for('login'))
 
 
+    if (g.user and g.user['must_change'] and request.endpoint not in ('logout', 'first_password')
+            and not (request.endpoint == 'change' and request.view_args['action'] == 'password')):
+        return redirect('/first-password')
+
+
 @app.after_request
 def headers(response):
     response.headers.update({'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store',
@@ -197,7 +247,7 @@ def headers(response):
 
 @app.context_processor
 def common():
-    return dict(u=g.get('user'), HOD=HOD, SUP=SUP, EMP=EMP, states=STATES, types=TYPES,
+    return dict(u=g.get('user'), ADMIN=ADMIN, roles=ROLES, HOD=HOD, SUP=SUP, EMP=EMP, states=STATES, types=TYPES,
                 shifts=SHIFTS, pending=PENDING, today=now().date(), demo=app.config['DEMO'])
 
 
@@ -205,7 +255,9 @@ def common():
 def login():
     if g.user:
         return redirect('/')
-    setup = not one('SELECT 1 FROM users')
+    available = not one('SELECT 1 FROM users WHERE role=?', ADMIN)
+    setup = available and (not one('SELECT 1 FROM users') or 'setup' in request.args or 'setup' in request.form)
+    g.can_setup = available and not setup
     if request.method == 'POST':
         key = request.remote_addr
         t = time.monotonic()
@@ -219,9 +271,10 @@ def login():
                 check(field('setup') == app.config['SETUP'], 'Mã khởi tạo chưa đúng.')
                 with db():
                     db().execute('BEGIN IMMEDIATE')
-                    check(not one('SELECT 1 FROM users'), 'Đã có tài khoản.')
+                    check(not one('SELECT 1 FROM users WHERE role=?', ADMIN), 'Đã có Admin.')
+                    check(not one('SELECT 1 FROM users WHERE code=?',code), 'ID đã tồn tại. Chọn ID mới cho Admin.')
                     sql("INSERT INTO users(code,name,password,role,team,shift,quota,email) VALUES(?,?,?,?,'Bộ phận','A',0,?)",
-                        code, field('name', 80), password(), HOD, email())
+                        code, field('name', 80), password(), ADMIN, email())
             user = one('SELECT * FROM users WHERE code=? AND active=1', code)
             check(user and check_password_hash(user['password'], request.form.get('password', '')),
                   'Mã nhân viên hoặc mật khẩu chưa đúng.')
@@ -244,19 +297,22 @@ def logout():
 
 def scope():
     u = g.user
+    if u['role'] == ADMIN:
+        return '0', ()
     if u['role'] == HOD:
-        return '1', ()
+        return 'r.department=?', (u['department'],)
     if u['role'] == SUP:
-        return '((r.team=? AND u.role=?) OR r.uid=?)', (u['team'], EMP, u['id'])
+        return """(r.uid=? OR (r.owner_role=? AND EXISTS(
+                  SELECT 1 FROM supervisors s WHERE s.id=? AND s.department=r.department
+                  AND s.area=r.area AND s.team=r.team)))""", (u['id'], EMP, u['id'])
     return 'r.uid=?', (u['id'],)
 
 
 def can_act(row):
-    u = g.user
-    return row['uid'] != u['id'] and (
-        (row['owner_role'] == EMP and row['state'] == 'sup'
-         and u['role'] == SUP and row['team'] == u['team'])
-        or (row['owner_role'] == SUP and row['state'] == 'hod' and u['role'] == HOD))
+    # Both the inbox and the write transaction load the row through scope().
+    return row['uid'] != g.user['id'] and (
+        (row['owner_role'] == EMP and row['state'] == 'sup' and g.user['role'] == SUP)
+        or (row['owner_role'] == SUP and row['state'] == 'hod' and g.user['role'] == HOD))
 
 
 def can_edit(row):
@@ -296,17 +352,17 @@ def confirmation(r, role):
 def records(month=None, queue=False):
     cond, args = scope()
     if month:
-        cond += ' AND EXISTS(SELECT 1 FROM days d WHERE d.rid=r.id AND d.day LIKE ?)'
-        args += (str(month)[:7] + '%',)
+        cond += ' AND substr(r.start_date,1,7)<=? AND substr(r.end_date,1,7)>=?'
+        args += (str(month)[:7],)*2
     if queue:
         head = g.user['role'] == HOD
-        cond += ' AND r.state=? AND u.role=? AND r.uid<>?'
+        cond += ' AND r.state=? AND r.owner_role=? AND r.uid<>?'
         args += ('hod' if head else 'sup', SUP if head else EMP, g.user['id'])
-    rows = [dict(r) for r in sql(f"""SELECT r.*,u.name,u.code,u.role AS owner_role FROM requests r
+    rows = [dict(r) for r in sql(f"""SELECT r.*,u.name,u.code FROM requests r
         JOIN users u ON u.id=r.uid WHERE {cond} ORDER BY r.id DESC""", *args)]
     for r in rows:
         r['days'] = [d[0] for d in sql('SELECT day FROM days WHERE rid=? ORDER BY day', r['id'])]
-        r['history'] = sql('SELECT e.*,u.name,u.role FROM events e JOIN users u ON u.id=e.actor WHERE rid=? ORDER BY e.id', r['id']).fetchall()
+        r['history'] = sql('SELECT e.*,u.name,e.actor_role AS role FROM events e JOIN users u ON u.id=e.actor WHERE rid=? ORDER BY e.id', r['id']).fetchall()
         r['total_minutes'] = len(r['days']) * r['daily_minutes']
         r['act'] = can_act(r)
         r['editable'] = can_edit(r)
@@ -333,7 +389,7 @@ def workload(start, end, exclude=0):
     # Only aggregate counts leave a team's scope, never names or reasons.
     return Counter({(r[0], r[1]): r[2] for r in sql(f"""SELECT d.day,r.shift,COUNT(DISTINCT r.uid)
            FROM days d JOIN requests r ON d.rid=r.id WHERE r.state IN {OPEN} AND r.id<>? AND d.day BETWEEN ? AND ?
-           GROUP BY d.day,r.shift""", exclude, str(start), str(end))})
+           AND r.department=? GROUP BY d.day,r.shift""", exclude, str(start), str(end), g.user['department'])})
 
 
 def caps():
@@ -361,7 +417,7 @@ def workdays(start, end):
 
 @app.get('/preview')
 def preview():
-    if g.user['role'] == HOD:
+    if g.user['role'] not in (EMP,SUP):
         abort(403)
     try:
         rid = request.args.get('rid', 0, type=int)
@@ -385,7 +441,7 @@ def log(rid, action, note=''):
 
 def apply_leave(rid=0):
     u = g.user
-    if u['role'] == HOD:
+    if u['role'] not in (EMP,SUP):
         abort(403)
     if rid:
         current_revision(editable_request(rid))
@@ -398,10 +454,13 @@ def apply_leave(rid=0):
     check(not link or (urlsplit(link).scheme == 'https' and urlsplit(link).hostname),
           'Liên kết minh chứng cần bắt đầu bằng https://')
     if u['role'] == EMP:
-        check(one('SELECT 1 FROM users WHERE active=1 AND team=? AND role=?', u['team'], SUP),
-              'Nhóm chưa có Supervisor đang hoạt động. Hãy báo trưởng bộ phận.')
-    check(not one(f"""SELECT 1 FROM requests r JOIN days d ON d.rid=r.id WHERE r.uid=?
-                AND r.id<>? AND r.state IN {OPEN} AND d.day BETWEEN ? AND ?""", u['id'], rid, str(start), str(end)),
+        check(one('SELECT 1 FROM supervisors WHERE department=? AND area=? AND team=?', u['department'],u['area'],u['team']),
+              'Nhóm chưa có Supervisor đang hoạt động. Hãy báo Admin.')
+    else:
+        check(one('SELECT 1 FROM users WHERE department=? AND active=1 AND role=?', u['department'], HOD),
+              'Bộ phận chưa có Head. Hãy báo Admin.')
+    check(not one(f"""SELECT 1 FROM requests r WHERE r.uid=?
+                AND r.id<>? AND r.state IN {OPEN} AND r.end_date>=? AND r.start_date<=?""", u['id'], rid, str(start), str(end)),
           'Trùng ngày với đơn đang chờ hoặc đã duyệt.')
     state = 'sup' if u['role'] == EMP else 'hod'
     fields = (kind, field('reason', 600), link, str(written), str(start), str(end))
@@ -421,7 +480,7 @@ def apply_leave(rid=0):
 
 def decide(rid, action):
     cond, args = scope()
-    row = one(f'SELECT r.*,u.role AS owner_role FROM requests r JOIN users u ON u.id=r.uid WHERE r.id=? AND {cond}', rid, *args)
+    row = one(f'SELECT r.* FROM requests r JOIN users u ON u.id=r.uid WHERE r.id=? AND {cond}', rid, *args)
     if not row:
         abort(404)
     check(row['state'] in PENDING, 'Đơn đã được xử lý.')
@@ -438,6 +497,7 @@ def decide(rid, action):
             check(note, 'Hãy ghi lý do từ chối.')
             new, title = 'rejected', 'Từ chối'
         else:
+            check(one('SELECT 1 FROM days WHERE rid=?', rid), 'Đơn trùng toàn bộ lịch nghỉ. Hãy yêu cầu sửa hoặc hủy đơn.')
             new, title = 'approved', 'Duyệt đơn'
     sql('UPDATE requests SET state=? WHERE id=?', new, rid)
     log(rid, title, note)
@@ -450,9 +510,12 @@ def notify(rid, state):
         return
     row = one('SELECT r.*,u.email FROM requests r JOIN users u ON u.id=r.uid WHERE r.id=?', rid)
     recipients = {row['email']}
-    if state in PENDING:
-        recipients.update(r[0] for r in sql('SELECT email FROM users WHERE active=1 AND (role=? AND (team=? OR role=?))',
-                                           SUP if state == 'sup' else HOD, row['team'], HOD))
+    if state == 'sup':
+        recipients.update(r[0] for r in sql('SELECT email FROM supervisors WHERE department=? AND area=? AND team=?',
+                                           row['department'],row['area'],row['team']))
+    elif state == 'hod':
+        recipients.update(r[0] for r in sql('SELECT email FROM users WHERE active=1 AND department=? AND role=?',
+                                           row['department'],HOD))
 
     def send():
         try:
@@ -464,7 +527,7 @@ def notify(rid, state):
                     msg = EmailMessage()
                     msg['From'], msg['To'] = sender, address
                     msg['Subject'] = f'Nghỉ phép #{rid} • {STATES[state]}'
-                    msg.set_content('Vui lòng đăng nhập BNT Works để xem chi tiết đơn.')
+                    msg.set_content('Vui lòng đăng nhập Quản lý nghỉ phép để xem chi tiết đơn.')
                     smtp.send_message(msg)
         except Exception:
             app.logger.exception('Lỗi gửi thông báo đơn %s', rid)
@@ -472,8 +535,140 @@ def notify(rid, state):
     threading.Thread(target=send, daemon=True).start()
 
 
+def holiday():
+    start = parse_day(field('day'))
+    end = parse_day(request.form.get('until') or str(start))
+    check(0 <= (end-start).days <= 365, 'Chọn khoảng nghỉ từ 1 đến 366 ngày.')
+    remove = request.form.get('remove') == '1'
+    if not remove:
+        kind = request.form.get('kind', 'company')
+        check(kind in ('public', 'company'), 'Loại ngày nghỉ không hợp lệ.')
+        name = field('name', 80) if 'name' in request.form else 'Nghỉ công ty'
+    for offset in range((end-start).days+1):
+        current = start + timedelta(days=offset)
+        day = str(current)
+        existing = one('SELECT 1 FROM holidays WHERE day=?', day)
+        if remove:
+            sql('DELETE FROM holidays WHERE day=?', day)
+        else:
+            sql('INSERT OR REPLACE INTO holidays(day,kind,name) VALUES(?,?,?)', day, kind, name)
+        if current.weekday() == 6 or bool(existing) != remove:
+            continue
+        # Reconcile the charged days atomically, retaining the original date range.
+        if remove:
+            sql("""INSERT OR IGNORE INTO days SELECT id,? FROM requests
+                   WHERE ? BETWEEN start_date AND end_date AND state IN ('sup','hod','approved')""", day, day)
+        else:
+            sql("""DELETE FROM days WHERE day=? AND rid IN
+                   (SELECT id FROM requests WHERE state IN ('sup','hod','approved'))""", day)
+        sql("""UPDATE requests SET revision=revision+1
+               WHERE ? BETWEEN start_date AND end_date AND state IN ('sup','hod')""", day)
+    return start
+
+
+def save_person(edit):
+    uid = number('uid', 99999999) if edit else None
+    old = one('SELECT * FROM users WHERE id=?', uid)
+    check(not edit or old, 'Không tìm thấy tài khoản.')
+    role = field('role') if 'role' in request.form else (old['role'] if old else EMP)
+    shift, team = field('shift', 1), field('team', 60)
+    area, dept = (field(k, 60) if k in request.form else (old[k] if old else 'Chung')
+                  for k in ('area', 'department'))
+    check(role in ROLES and shift in SHIFTS, 'Vai trò hoặc ca không hợp lệ.')
+    active = int(not edit or 'active' in request.form)
+    managed = set()
+    if role == SUP:
+        for val in request.form.getlist('groups'):
+            group = one('SELECT area,team FROM users WHERE id=? AND department=?', val, dept)
+            check(group, 'Kiểm tra lại nhóm phụ trách trong bộ phận này.')
+            if tuple(group) != (area, team):
+                managed.add(tuple(group))
+    if edit:
+        check(uid != g.user['id'] or (role == ADMIN and active),
+              'Bạn không thể tự khóa hoặc tự hạ quyền Admin.')
+        if not active or (area, dept, team, shift, role) != tuple(old[k] for k in
+                ('area','department','team','shift','role')):
+            check(not one("""SELECT 1 FROM requests WHERE uid=? AND
+                (state IN ('sup','hod') OR (state='approved' AND end_date>=?))""",
+                uid, str(now().date())), 'Còn đơn chờ hoặc phép đã duyệt chưa kết thúc.')
+        reset = bool(request.form.get('password'))
+        check(uid != g.user['id'] or not reset, 'Đổi mật khẩu của bạn từ hồ sơ cá nhân.')
+        sql("""UPDATE users SET name=?,area=?,department=?,team=?,shift=?,role=?,email=?,
+               password=?,must_change=?,active=?,version=version+1 WHERE id=?""",
+            field('name',80), area, dept, team, shift, role, email(),
+            password() if reset else old['password'], 1 if reset else old['must_change'], active, uid)
+        sql('DELETE FROM extra_groups WHERE uid=?', uid)
+        if uid == g.user['id']:
+            session['version'] += 1
+    else:
+        code = field('code',32).upper()
+        check(re.fullmatch('[A-Z0-9_.-]+', code), 'ID không hợp lệ.')
+        check(not one('SELECT 1 FROM users WHERE code=?', code), 'ID đã tồn tại.')
+        uid = sql("""INSERT INTO users(code,name,password,role,team,shift,quota,email,area,department,must_change)
+                     VALUES(?,?,?,?,?,?,0,?,?,?,1)""",
+                  code, field('name',80), password(), role, team, shift, email(), area, dept).lastrowid
+    db().executemany('INSERT INTO extra_groups VALUES(?,?,?)', [(uid,a,t) for a,t in managed])
+    if edit and old['role'] == SUP:
+        check(not one("""SELECT 1 FROM requests r WHERE r.department=? AND r.state='sup'
+                  AND NOT EXISTS (SELECT 1 FROM supervisors s WHERE s.department=r.department
+                  AND s.area=r.area AND s.team=r.team)""", old['department']),
+              'Cần Supervisor thay thế cho nhóm đang có đơn chờ.')
+    if edit and old['role'] == HOD:
+        check(one('SELECT 1 FROM users WHERE role=? AND active=1 AND department=?', HOD, old['department'])
+              or not one("SELECT 1 FROM requests WHERE department=? AND state='hod'", old['department']),
+              'Cần Head thay thế để duyệt đơn Supervisor đang chờ.')
+
+
+@app.get('/staff/template.xlsx')
+def staff_template():
+    if g.user['role'] != ADMIN:
+        abort(403)
+    return send_file(workbook(), as_attachment=True, download_name='NhanSu-Mau.xlsx')
+
+
+@app.post('/staff/import')
+def import_staff():
+    if g.user['role'] != ADMIN:
+        abort(403)
+    try:
+        shift = field('shift',1)
+        check(shift in SHIFTS, 'Ca không hợp lệ.')
+        rows = read_staff(request.files.get('staff'))
+        def validate_ids():
+            for code, *_ in rows:
+                check(not one('SELECT 1 FROM users WHERE code=?', code), f'ID {code} đã tồn tại.')
+        validate_ids()
+        accounts = [(r[0], r[1], secrets.token_urlsafe(12)) for r in rows]
+        hashed = [generate_password_hash(a[2]) for a in accounts]
+        output = workbook(accounts)
+        with db():
+            db().execute('BEGIN IMMEDIATE')
+            if not one('SELECT 1 FROM users WHERE id=? AND version=? AND active=1 AND role=?',
+                       session['id'], session['version'], ADMIN):
+                abort(403)
+            validate_ids()
+            for (code,name,area,team,dept), pw in zip(rows, hashed):
+                sql("""INSERT INTO users(code,name,area,team,department,password,shift,role,quota,must_change)
+                       VALUES(?,?,?,?,?,?,?,?,0,1)""", code,name,area,team,dept,pw,shift,EMP)
+        flash(f'Đã thêm {len(rows)} nhân sự. Mật khẩu tạm chỉ tải một lần. Hãy gửi riêng cho từng người.')
+        return send_file(output, as_attachment=True, download_name='TaiKhoan-Moi.xlsx')
+    except ValueError as e:
+        flash(f'Chưa nhập nhân sự. {e}', 'error')
+        return redirect('/?page=team')
+
+
+@app.errorhandler(413)
+def too_large(_err):
+    return 'Tệp quá lớn. Vui lòng chọn tệp dưới 5 MB.', 413
+
+
+@app.get('/first-password')
+def first_password():
+    return render_template('first.html') if g.user['must_change'] else redirect('/')
+
+
 def manage(action):
-    if g.user['role'] != HOD:
+    if g.user['role'] != ADMIN:
         abort(403)
     if action == 'limits':
         for shift in SHIFTS:
@@ -484,40 +679,9 @@ def manage(action):
             check(1 <= minutes <= 1440, 'Thời lượng mỗi ca phải từ 1 phút đến 24 giờ.')
             sql('UPDATE shift_duration SET minutes=? WHERE shift=?', minutes, shift)
     elif action == 'holiday':
-        d = str(parse_day(field('day')))
-        if one('SELECT 1 FROM holidays WHERE day=?', d):
-            sql('DELETE FROM holidays WHERE day=?', d)
-        else:
-            check(not one(f"""SELECT 1 FROM days d JOIN requests r ON r.id=d.rid
-                              WHERE d.day=? AND r.state IN {OPEN}""", d),
-                  'Ngày đã có đơn. Không thay đổi hồi tố các đơn hiện có.')
-            sql('INSERT INTO holidays VALUES(?)', d)
-    elif action == 'new':
-        role, shift, code = field('role'), field('shift', 1), field('code', 32).upper()
-        check(role in (EMP, SUP) and shift in SHIFTS, 'Vai trò hoặc ca không hợp lệ.')
-        check(re.fullmatch('[A-Z0-9_.-]+', code), 'Mã chỉ gồm chữ không dấu, số, dấu chấm, gạch ngang hoặc dưới.')
-        check(not one('SELECT 1 FROM users WHERE code=?', code), 'Mã nhân viên đã tồn tại.')
-        # Existing SQLite databases require a value here. It is never used to limit leave.
-        sql('''INSERT INTO users(code,name,password,role,team,shift,quota,email) VALUES(?,?,?,?,?,?,0,?)''',
-            code, field('name', 80), password(), role, field('team', 60), shift, email())
-    elif action == 'edit':
-        uid = number('uid', 99999999)
-        person = one('SELECT * FROM users WHERE id=? AND role<>?', uid, HOD)
-        check(person, 'Không tìm thấy tài khoản.')
-        team, shift = field('team', 60), field('shift', 1)
-        active = int('active' in request.form)
-        check(shift in SHIFTS, 'Ca không hợp lệ.')
-        if team != person['team'] or shift != person['shift'] or not active:
-            check(not one("""SELECT 1 FROM requests r JOIN days d ON d.rid=r.id WHERE r.uid=?
-                       AND (r.state IN ('sup','hod') OR (r.state='approved' AND d.day>=?))""",
-                          uid, str(now().date())), 'Còn đơn chờ hoặc phép đã duyệt chưa kết thúc.')
-        if person['role'] == SUP and (not active or team != person['team']):
-            check(one('SELECT 1 FROM users WHERE id<>? AND role=? AND active=1 AND team=?', uid, SUP, person['team'])
-                  or not one("SELECT 1 FROM requests WHERE team=? AND state='sup'", person['team']),
-                  'Cần một Supervisor khác để tiếp nhận đơn đang chờ.')
-        pw = password() if request.form.get('password') else person['password']
-        sql('''UPDATE users SET name=?,team=?,shift=?,email=?,password=?,active=?,version=version+1
-               WHERE id=?''', field('name', 80), team, shift, email(), pw, active, uid)
+        return holiday()
+    elif action in ('new', 'edit'):
+        save_person(action == 'edit')
     else:
         abort(404)
 
@@ -557,19 +721,20 @@ def change(action):
                 msg = f'Đơn #{rid} • {STATES[state]}'
             elif action == 'password':
                 check(check_password_hash(g.user['password'], request.form.get('old', '')), 'Mật khẩu hiện tại chưa đúng.')
-                sql('UPDATE users SET password=?,email=?,version=version+1 WHERE id=?',
+                check(request.form.get('old') != request.form.get('password'), 'Hãy chọn mật khẩu mới khác mật khẩu cũ.')
+                sql('UPDATE users SET password=?,email=?,must_change=0,version=version+1 WHERE id=?',
                     password(), email(), g.user['id'])
                 session['version'] += 1
                 msg = 'Đã cập nhật tài khoản.'
             else:
-                manage(action)
+                month = manage(action) or month
                 msg = 'Đã lưu thay đổi.'
         flash(msg)
         if notification:
             notify(*notification)
     except ValueError as err:
         flash(str(err), 'error')
-    return redirect(url_for('dashboard', page=page, month=str(month)[:7]))
+    return redirect(url_for('dashboard', page=page, month=str(month)[:7], view=request.form.get('view')))
 
 
 @app.get('/')
@@ -578,13 +743,18 @@ def dashboard():
     page = request.args.get('page', 'home')
     if page not in ('home', 'list', 'calendar', 'review', 'team'):
         abort(404)
-    if (page == 'team' and u['role'] != HOD) or (page == 'review' and u['role'] == EMP):
+    admin = u['role'] == ADMIN
+    if admin and page == 'home':
+        page = 'team'
+    if ((page == 'team' and not admin) or (page == 'review' and u['role'] not in (HOD,SUP))
+            or (admin and page == 'list')):
         abort(403)
     m = period()
     last = m.replace(day=calendar.monthrange(m.year, m.month)[1])
     prev, nxt = str(m-timedelta(days=1))[:7], str(last+timedelta(days=1))[:7]
-    rows = records(m)
-    queue = [] if u['role'] == EMP else records(queue=True)
+    yearly = page == 'calendar' and request.args.get('view') == 'year'
+    rows = [] if admin or yearly else records(m)
+    queue = records(queue=True) if u['role'] in (HOD,SUP) else []
     limit = caps()
     days = [d for r in rows+queue for d in r['days']]
     loads = workload(min(days+[str(m)]), max(days+[str(last)]))
@@ -603,23 +773,33 @@ def dashboard():
                     by_day[d].append(r)
                     if loads[d, r['shift']] > limit[r['shift']]:
                         warnings.add((d, r['shift']))
-    people = []
+    people, groups = [], []
+    dates = {r['day']:dict(r) for r in sql('SELECT * FROM holidays WHERE day LIKE ? ORDER BY day', f'{m.year}-%')}
+    year = [calendar.Calendar().monthdayscalendar(m.year, n) for n in range(1,13)] if yearly else []
     used = {}
     if page == 'home' and u['role'] != HOD:
         used = annual_used(m.year, u['id'])
     if page == 'team':
         used = annual_used(m.year)
-        people = sql('SELECT id,name,code,email,role,team,shift,active FROM users WHERE role<>? ORDER BY team,role DESC,name', HOD).fetchall()
+        groups = [dict(r) for r in sql('''SELECT MIN(id) AS id, department, area, team FROM users
+                    WHERE role<>? GROUP BY department,area,team ORDER BY department,area,team''', ADMIN)]
+        extras = defaultdict(list)
+        for r in sql('SELECT * FROM extra_groups'):
+            extras[r['uid']].append([r['area'], r['team']])
+        people = [dict(r, groups=extras[r['id']]) for r in sql('''SELECT id,name,code,email,role,team,
+                  area,department,shift,active,must_change FROM users ORDER BY department,area,team,role DESC,name''')]
     return render_template('dashboard.html', page=page, rows=rows, queue=queue, m=m, month=str(m)[:7],
                            prev=prev, nxt=nxt, limit=limit, loads=loads, by_day=by_day,
                            weeks=calendar.Calendar().monthdatescalendar(m.year, m.month),
-                           holidays=[r[0] for r in sql('SELECT day FROM holidays ORDER BY day')],
+                           holidays=dates, year=year, groups=groups,
                            warnings=sorted(warnings), shift_minutes=shift_lengths(), people=people, used=used,
                            stats=Counter(r['state'] for r in rows))
 
 
 @app.get('/report.xlsx')
 def report():
+    if g.user["role"] == ADMIN:
+        abort(403)
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
     from openpyxl.utils import get_column_letter
@@ -697,7 +877,7 @@ if __name__ == '__main__':
     addr = f'http://127.0.0.1:{args.port}'
     print(addr, flush=True)
     if FROZEN:
-        print('BNT Works - Nghi phep | Ctrl+C to stop', flush=True)
+        print('Quản lý nghỉ phép | Ctrl+C to stop', flush=True)
         print('Database:', app.config['DB'], flush=True)
     if args.open:
         threading.Timer(1, webbrowser.open, [addr]).start()

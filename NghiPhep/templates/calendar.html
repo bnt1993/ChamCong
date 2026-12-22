@@ -1,0 +1,38 @@
+<div class="row dates">
+<div class="switch"><a class="{{ 'selected' if not year }}" href="{{ url('calendar') }}">Tháng</a><a class="{{ 'selected' if year }}" href="{{ url('calendar') }}&view=year">Cả năm</a></div>
+{% if year %}<div class="yearbar">
+{% if m.year>2000 %}<a href="/?page=calendar&view=year&month={{ m.year-1 }}-01" aria-label="Năm trước">{{ icon('prev') }}</a>{% endif %}
+<b>{{ m.year }}</b>
+{% if m.year<2100 %}<a href="/?page=calendar&view=year&month={{ m.year+1 }}-01" aria-label="Năm sau">{{ icon('next') }}</a>{% endif %}</div>
+{% else %}<b>{{ holidays|length }} ngày nghỉ chung năm {{ m.year }}</b>{% endif %}
+</div>
+{% if year %}
+<div class="annual">
+<div class="months">{% for weeks in year %}
+{% set n=loop.index %}{% set ym='%04d-%02d'|format(m.year,n) %}
+<a href="/?page=calendar&month={{ ym }}" class="panel mini">
+<div class="row"><h2>Tháng {{ n }}</h2>{{ icon('next') }}</div>
+<div class="tiny">
+{% for name in ['T2','T3','T4','T5','T6','T7','CN'] %}<b>{{ name }}</b>{% endfor %}
+{% for week in weeks %}{% for d in week %}
+{% set key=ym ~ '-%02d'|format(d) %}{% set h=holidays.get(key) %}
+<span class="{{ h.kind if h else '' }} {{ 'current' if key==today.isoformat() }}" title="{{ h.name if h else '' }}">{{ d or '' }}</span>
+{% endfor %}{% endfor %}
+</div></a>
+{% endfor %}</div>
+{% include 'agenda.html' %}
+</div>
+{% endif %}
+{% if admin %}
+{% call modal('holiday','Thêm ngày nghỉ') %}
+<p>Lịch này hiển thị cho mọi nhân viên. Ngày đã có lịch sẽ được thay thế. Tổng phép và giờ nghỉ trên đơn chờ và đơn đã duyệt sẽ tự cập nhật.</p>
+<form id="schedule" method="post" action="{{ action('holiday') }}">{{ form('holiday') }}
+<input type="hidden" name="view" value="{{ 'year' if year else 'month' }}">
+<label>Loại ngày nghỉ<select name="kind"><option value="public">Ngày lễ</option><option value="company">Nghỉ theo lịch công ty</option></select></label>
+<label>Tên ngày nghỉ<input name="name" required maxlength="80" placeholder="Ví dụ Tết Dương lịch"></label>
+{% set start=today if today.isoformat().startswith(month) else m %}
+<div class="two"><label>Từ ngày<input required type="date" name="day" value="{{ start }}"></label><label>Đến ngày<input required type="date" name="until" value="{{ start }}"></label></div>
+<button class="primary">{{ icon('check') }} Lưu lịch nghỉ</button>
+</form>
+{% endcall %}
+{% endif %}

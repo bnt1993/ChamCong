@@ -42,6 +42,7 @@
 <br>Tổng số giờ nghỉ <b>{{ r.total_minutes|duration }}</b> · {{ r.daily_minutes|duration }}/ca
 <br>Ngày viết đơn {{ r.written_on|vn }}<br>Từ {{ r.start_date|vn }} đến {{ r.end_date|vn }}</div>
 {% if r.busy %}<div class="alert error">Ca {{ shifts[r.shift] }} vượt ngưỡng nghỉ (gồm đơn chờ) · {{ r.busy|join(', ') }}</div>{% endif %}
+{% if not r.days %}<div class="alert">Toàn bộ đơn trùng lịch nghỉ chung. Không trừ phép.{% if r.state in pending %} Người gửi cần chỉnh sửa hoặc hủy đơn.{% endif %}</div>{% endif %}
 <h4>Lý do</h4><p>{{ r.reason }}</p>
 {% if r.link %}<a href="{{ r.link }}" rel="noopener noreferrer" target="_blank">Mở minh chứng ↗</a>{% endif %}
 {% if head and r.owner_role==EMP %}<p>Chỉ xem · Supervisor của nhóm xử lý đơn này.</p>{% endif %}
@@ -50,7 +51,7 @@
 {% if r.act %}
 <form method="post" action="{{ action('approve') }}">{{ form('approve') }}<input type="hidden" name="rid" value="{{ r.id }}"><input type="hidden" name="revision" value="{{ r.revision }}">
 <label>Nhận xét<textarea name="note" maxlength="400" placeholder="Bắt buộc nếu từ chối" rows="2"></textarea></label>
-<div class="tools"><button class="danger" formaction="{{ action('reject') }}" data-reject>Từ chối</button><button class="primary">{{ icon('check') }} Duyệt đơn</button></div>
+<div class="tools"><button class="danger" formaction="{{ action('reject') }}" data-reject>Từ chối</button>{% if r.days %}<button class="primary">{{ icon('check') }} Duyệt đơn</button>{% endif %}</div>
 </form>
 {% elif r.uid==u.id and r.state in pending %}
 <form method="post" action="{{ action('cancel') }}" data-cancel>{{ form('cancel') }}<input type="hidden" name="rid" value="{{ r.id }}"><input type="hidden" name="revision" value="{{ r.revision }}">

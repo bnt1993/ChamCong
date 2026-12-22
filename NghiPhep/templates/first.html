@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% block body %}
+<main class="welcome"><section class="panel">
+<img src="/static/nghiphep.svg" alt="" width="48">
+<h1>Đặt mật khẩu mới</h1>
+<p>{{ u.name }} · {{ u.code }}</p><p>Hãy thay mật khẩu tạm trước khi sử dụng ứng dụng.</p>
+{% for msg in get_flashed_messages() %}<div class="alert error">{{ msg }}</div>{% endfor %}
+<form method="post" action="/action/password">{{ token() }}
+<input type="hidden" name="email" value="{{ u.email }}">
+<label>Mật khẩu tạm<input required type="password" name="old" autocomplete="current-password"></label>
+<label>Mật khẩu mới<input required type="password" name="password" autocomplete="new-password" minlength="10" maxlength="128" placeholder="Tối thiểu 10 ký tự"></label>
+<button class="primary">Lưu và tiếp tục {{ icon('next') }}</button></form>
+<form method="post" action="/logout">{{ token() }}<button class="plain">Đăng xuất</button></form>
+</section></main>
+{% endblock %}

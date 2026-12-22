@@ -13,6 +13,7 @@ def seed(db, today):
         db.execute('INSERT INTO users(id,code,name,password,role,team,shift,quota) VALUES(?,?,?,?,?,?,?,?)',
                    (i, code, name, pw, role, 'Kho xuất' if i in (3, 8, 9, 10) else 'Kho nhập',
                     'ABCAABCAAD'[i-1], 0))
+    db.execute("UPDATE users SET area='Kho A',department='Vận hành'")
     for n, (uid, day, count, kind, state) in enumerate([
         (6, 3, 2, 'SL', 'approved'), (7, 7, 3, 'AL', 'approved'), (8, 11, 1, 'UL', 'approved'),
         (4, 14, 2, 'AL', 'approved'), (5, 17, 1, 'SL', 'approved'), (9, 23, 2, 'AL', 'approved'),
@@ -39,3 +40,12 @@ def seed(db, today):
             approver = 2 if team == 'Kho nhập' else 3
             db.execute('INSERT INTO events(rid,actor,action,note,at) VALUES(?,?,?,?,?)',
                        (n, approver, 'Duyệt đơn', '', when))
+
+
+def add_admin(db, today):
+    db.execute("""INSERT INTO users(code,name,password,role,team,shift,quota)
+                  VALUES('ADMIN','Quản trị viên',?,'Admin','Quản trị','A',0)""",
+               (generate_password_hash('Demo@12345'),))
+    for day, name, kind in [(1,'Ngày lễ mẫu','public'), (21,'Nghỉ toàn công ty','company')]:
+        db.execute('INSERT OR IGNORE INTO holidays(day,name,kind) VALUES(?,?,?)',
+                   (str(today.replace(day=day)), name, kind))

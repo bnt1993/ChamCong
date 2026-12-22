@@ -78,3 +78,90 @@ if ($('#filter')) {
   document.querySelectorAll('.filters > *').forEach(i => i.addEventListener('input', filter));
   filter();
 }
+
+const person = $('#person-form');
+if (person) {
+  const controls = person.elements;
+  const groups = person.querySelectorAll('[data-dept]');
+  function assignment() {
+    $('#assignment').hidden = controls.role.value !== 'Supervisor';
+    for (const label of groups) {
+      const g = label.dataset;
+      const hidden = g.dept !== controls.department.value.trim() ||
+        (g.area === controls.area.value.trim() && g.team === controls.team.value.trim());
+      label.hidden = hidden;
+      label.querySelector('input').disabled = hidden;
+    }
+  }
+  person.addEventListener('input', assignment);
+  document.querySelectorAll('[data-open="person"]').forEach(btn => btn.onclick = () => {
+    person.reset();
+    const p = JSON.parse(btn.dataset.person || 'null');
+    person.action = p ? person.dataset.edit : person.dataset.new;
+    $('#person h2').textContent = p ? 'Phân quyền · ' + p.code : 'Thêm nhân sự';
+    controls.code.readOnly = !!p;
+    controls.password.required = !p;
+    controls.password.placeholder = p ? 'Để trống để giữ nguyên' : 'Tối thiểu 10 ký tự';
+    controls.active.closest('label').hidden = !p;
+    if (p) {
+      for (const k of ['code','name','department','area','team','shift','role','email']) {
+        controls.namedItem(k).value = p[k];
+      }
+      controls.uid.value = p.id;
+      controls.active.checked = Boolean(p.active);
+      for (const el of groups) {
+        el.querySelector('input').checked = p.groups.some(([a,t]) =>
+          a === el.dataset.area && t === el.dataset.team);
+      }
+    }
+    assignment();
+  });
+  document.querySelectorAll('[data-role-filter]').forEach(btn => btn.onclick = () => {
+    const role = $('#filter-state');
+    role.value = role.value === btn.dataset.roleFilter ? '' : btn.dataset.roleFilter;
+    filter();
+  });
+  $('#upload').onsubmit = async event => {
+    event.preventDefault();
+    const form = event.target, button = form.querySelector('button');
+    button.disabled = true;
+    button.textContent = 'Đang tạo tài khoản…';
+    try {
+      const res = await fetch(form.action, {method:'POST',body:new FormData(form),redirect:'manual'});
+      if (res.type === 'opaqueredirect') return location.assign('/?page=team');
+      if (!res.ok || !res.headers.get('Content-Disposition')) {
+        alert(res.status === 413 ? 'Tệp vượt quá 5 MB.' : 'Chưa nhập được tệp. Kiểm tra phiên đăng nhập.');
+        return;
+      }
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(await res.blob());
+      link.download = 'TaiKhoan-Moi.xlsx';
+      link.click();
+      setTimeout(() => location.assign('/?page=team'), 1200);
+    } catch {
+      alert('Kiểm tra danh sách nhân sự trước khi nhập lại. Nếu thiếu tệp, hãy đặt lại mật khẩu tạm.');
+    } finally {
+      button.textContent = 'Nhập và tải tài khoản';
+      button.disabled = false;
+    }
+  };
+}
+const schedule = $('#schedule');
+if (schedule) {
+  const f = schedule.elements;
+  document.querySelectorAll('[data-open="holiday"]').forEach(btn => btn.onclick = () => {
+    schedule.reset();
+    const day = JSON.parse(btn.dataset.holiday || 'null');
+    $('#holiday h2').textContent = day ? 'Sửa ngày nghỉ' : 'Thêm ngày nghỉ';
+    if (day) {
+      f.day.value = f.until.value = day.day;
+      f.namedItem('name').value = day.name;
+      f.kind.value = day.kind;
+    }
+    f.day.readOnly = f.until.readOnly = !!day;
+    f.until.min = f.day.value;
+  });
+  f.day.onchange = () => { f.until.min = f.until.value = f.day.value; };
+  document.querySelectorAll('[data-remove]').forEach(form => form.onsubmit = () =>
+    confirm('Xóa ngày nghỉ này và tính lại phép cho các đơn liên quan?'));
+}

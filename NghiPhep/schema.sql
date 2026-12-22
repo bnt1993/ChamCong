@@ -1,10 +1,12 @@
 CREATE TABLE IF NOT EXISTS users(
  id INTEGER PRIMARY KEY, code TEXT UNIQUE COLLATE NOCASE NOT NULL,
  name TEXT NOT NULL, password TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1,
- role TEXT NOT NULL CHECK(role IN ('Employee','Supervisor','Head of Department')),
+ role TEXT NOT NULL CHECK(role IN ('Employee','Supervisor','Head of Department','Admin')),
  team TEXT NOT NULL, shift TEXT NOT NULL CHECK(shift IN ('A','B','C','D')),
  quota INTEGER NOT NULL CHECK(quota BETWEEN 0 AND 366),
- email TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1
+ email TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1,
+ area TEXT NOT NULL DEFAULT 'Chung', department TEXT NOT NULL DEFAULT 'Chung',
+ must_change INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS requests(
  id INTEGER PRIMARY KEY, uid INTEGER NOT NULL REFERENCES users,
@@ -32,3 +34,7 @@ CREATE TABLE IF NOT EXISTS shift_duration(
  minutes INTEGER NOT NULL CHECK(minutes BETWEEN 1 AND 1440)
 );
 INSERT OR IGNORE INTO shift_duration VALUES ('A',510),('B',510),('C',510),('D',570);
+CREATE TABLE IF NOT EXISTS extra_groups(
+ uid INTEGER NOT NULL REFERENCES users, area TEXT NOT NULL, team TEXT NOT NULL,
+ PRIMARY KEY(uid,area,team)
+);

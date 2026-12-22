@@ -1,13 +1,13 @@
-# BNT Works · Nghỉ phép
+# Quản lý nghỉ phép
 
-Web app tiếng Việt cho một bộ phận có nhiều nhóm và bốn ca 1, 2, HC1, HC2. Ca chỉ dùng để tính giờ nghỉ và cảnh báo số người nghỉ cùng ca. Viết bằng Python, Flask, Waitress, SQLite và openpyxl. Quy trình tham khảo [Leave2Day](https://github.com/Nadio75/Leave2Day). Mã và giao diện được viết mới. Ứng dụng chạy độc lập với Chấm công V6 ở thư mục cha, không đọc hoặc thay đổi `chamcong.db`.
+Web app tiếng Việt cho nhiều bộ phận, khu vực, nhóm và bốn ca 1, 2, HC1, HC2. Ca chỉ dùng để tính giờ nghỉ và cảnh báo số người nghỉ cùng ca. Viết bằng Python, Flask, Waitress, SQLite và openpyxl. Quy trình tham khảo [Leave2Day](https://github.com/Nadio75/Leave2Day). Mã và giao diện được viết mới. Ứng dụng chạy độc lập với Chấm công V6 ở thư mục cha, không đọc hoặc thay đổi `chamcong.db`.
 
 ## Bản EXE trên Windows 64-bit
 
-Tải [NghiPhep.exe](https://github.com/bnt1993/ChamCong/releases/download/nghiphep-v1.2.0/NghiPhep.exe) vào thư mục có quyền ghi. Bản độc lập chưa ký số, không yêu cầu cài Python hay Excel.
+Tải [NghiPhep.exe](https://github.com/bnt1993/ChamCong/releases/download/nghiphep-v1.3.0/NghiPhep.exe) vào thư mục có quyền ghi. Bản độc lập chưa ký số, không yêu cầu cài Python hay Excel.
 
 1. Mở NghiPhep.exe và giữ cửa sổ máy chủ mở. Trình duyệt sẽ mở [trang đăng nhập](http://127.0.0.1:8766).
-2. Lần đầu dùng mã cạnh dòng **Setup code** để tạo tài khoản Head of Department. Nếu đang dùng bản Python, hãy dừng bản cũ, sao lưu thư mục `instance`, sau đó đặt EXE cạnh thư mục này để dùng tiếp dữ liệu.
+2. Lần đầu dùng mã cạnh dòng **Setup code** để tạo tài khoản Admin. Nếu nâng cấp, dừng bản cũ và sao lưu thư mục `instance` trước khi thay EXE. Đặt EXE cạnh thư mục `instance` cũ. Chọn **Khởi tạo Admin bằng mã máy chủ** và dùng ID mới. Tài khoản Head hiện tại giữ nguyên. Khu vực và bộ phận cũ mặc định là **Chung**.
 3. Dữ liệu nằm trong `instance/leave.db` cạnh EXE. Không chạy hai bản cùng lúc trên cùng cơ sở dữ liệu. Đóng bằng Ctrl+C.
 4. Để thử bằng dữ liệu mẫu, mở terminal trong thư mục chứa EXE và chạy `.\NghiPhep.exe --demo --port 8767`. Tùy chọn `--no-open` tắt tự mở trình duyệt.
 
@@ -16,12 +16,13 @@ Tải [NghiPhep.exe](https://github.com/bnt1993/ChamCong/releases/download/nghip
 Cài Python 3.11 trở lên. Giải nén cả repo rồi mở thư mục **NghiPhep**. Lần đầu cần Internet để cài thư viện. Giữ cửa sổ máy chủ mở khi dùng. Dừng bằng Ctrl+C.
 
 - **ThuDemo.bat** mở [bản thử](http://127.0.0.1:8767) trên máy này. Dữ liệu giả được lưu trong `instance/demo.db`. Không nhập dữ liệu nhân sự thật vào demo.
-- **MoApp.bat** mở [bản dùng riêng](http://127.0.0.1:8766). Lần đầu, lấy mã cạnh dòng **Setup code** ở cửa sổ máy chủ để tạo tài khoản Head of Department. Mật khẩu tối thiểu 10 ký tự. Nếu đóng cửa sổ trước khi tạo tài khoản, dùng mã mới khi mở lại.
+- **MoApp.bat** mở [bản dùng riêng](http://127.0.0.1:8766). Lần đầu, lấy mã cạnh dòng **Setup code** ở cửa sổ máy chủ để tạo tài khoản Admin. Mật khẩu tối thiểu 10 ký tự. Nếu đóng cửa sổ trước khi tạo tài khoản, dùng mã mới khi mở lại.
 
 Các tài khoản dưới đây chỉ có trong bản thử. Mật khẩu chung là `Demo@12345`.
 
 | Mã | Vai trò | Phạm vi |
 | --- | --- | --- |
+| ADMIN | Admin | Nhân sự, phân quyền và lịch nghỉ chung |
 | NV01 | Employee | Đơn cá nhân, nhóm Kho nhập |
 | SUP | Supervisor | Kho nhập |
 | SUP2 | Supervisor | Kho xuất |
@@ -40,12 +41,20 @@ python app.py --demo --open --port 8767
 
 Chạy `python app.py --open` để dùng dữ liệu riêng. Chạy `python -m unittest -v` để kiểm thử với cơ sở dữ liệu tạm.
 
-## Thiết lập cho bộ phận
+## Nhân sự và phân quyền
 
-1. Head of Department mở **Nhân sự & ca**, thêm Supervisor trước, sau đó thêm Employee. Chọn đúng tên nhóm từ gợi ý. Tên nhóm phải khớp. Mọi Supervisor cùng nhóm đều có thể xử lý đơn của nhóm đó. Chỉ cần một Supervisor duyệt.
-2. Gán ca 1, 2, HC1 hoặc HC2 cho từng người. Mỗi người có một ca cố định. Ca và nhóm được lưu theo thời điểm gửi đơn. Chuyển ca, chuyển nhóm hoặc khóa tài khoản được chặn khi còn đơn đang chờ hoặc nghỉ đã duyệt chưa kết thúc. Quyền xem đơn cũ của Supervisor dựa trên nhóm lúc nộp.
-3. Đặt ngưỡng nghỉ mỗi ca cho cả bộ phận, mặc định 2 người/ngày. Chọn ngày công ty nghỉ trước khi nhân viên gửi đơn. Nhập lại ngày để bỏ ngày nghỉ. Không tính lại đơn cũ.
-4. Đăng ký email khi tạo tài khoản nếu dùng thông báo. Người dùng có thể thay email khi đổi mật khẩu. Head of Department có thể đặt lại mật khẩu cho hai vai trò còn lại.
+1. Đăng nhập Admin, chọn **Nhân sự → Tải file mẫu** hoặc tải [NhanSu-Mau.xlsx](https://github.com/bnt1993/ChamCong/releases/download/nghiphep-v1.3.0/NhanSu-Mau.xlsx). Điền các cột **ID, Họ và Tên, Khu vực, Nhóm, Bộ phận** trên trang đầu tiên, bắt đầu ở dòng 2. Giữ cột ID ở dạng văn bản để giữ số 0 đầu.
+2. Chọn **Nhập Excel**, chọn ca và nhập tối đa 200 người cùng ca mỗi lần. Nếu có ID trùng, dòng thiếu hoặc công thức, ứng dụng hủy toàn bộ lần nhập. Tệp mẫu dùng để thêm người mới. Để cập nhật người đã có, chọn **Phân quyền** ở dòng tương ứng.
+3. Mỗi tài khoản nhập từ Excel có quyền Employee. Tệp **TaiKhoan-Moi.xlsx** tải xuống một lần chứa mật khẩu tạm riêng cho từng người. Bảo quản tệp, gửi riêng từng mật khẩu và xóa tệp sau khi bàn giao. Khi cần, Admin đặt lại mật khẩu tạm trong **Phân quyền**. Người dùng phải đổi mật khẩu tạm trước khi sử dụng.
+4. Chọn vai trò **Head of Department** cho người phụ trách bộ phận, **Supervisor** cho người duyệt của nhóm. Tên bộ phận, khu vực và nhóm phải khớp chính xác. Supervisor quản lý nhóm chính và có thể được giao thêm các nhóm khác cùng bộ phận. Một trong các Supervisor được phân công có thể xử lý đơn của nhóm. Head chỉ xem đơn nhân viên trong bộ phận và duyệt đơn của Supervisor.
+5. Admin quản lý mọi tài khoản và lịch chung, không được duyệt đơn hoặc xem lý do nghỉ. Thay đổi tài khoản sẽ đăng xuất các phiên cũ. Không thể tự khóa hoặc hạ quyền Admin của chính mình. Không chuyển nhóm, ca, quyền hoặc khóa người đang chờ duyệt hoặc có phép đã duyệt chưa kết thúc. Khi đổi người duyệt, bố trí người thay thế trước nếu còn đơn chờ.
+6. Trong **Cài đặt ca**, chọn thời lượng và ngưỡng cảnh báo cho từng ca. Mặc định cảnh báo khi quá 2 người mỗi ca trong cùng bộ phận mỗi ngày.
+
+## Lịch nghỉ chung
+
+Admin vào **Lịch nghỉ → Thêm ngày nghỉ**, chọn **Ngày lễ** hoặc **Nghỉ theo lịch công ty**, đặt tên và chọn khoảng ngày. Có thể đặt lịch qua năm mới, tối đa 366 ngày một lần. Lưu một khoảng trùng ngày cũ sẽ thay thế tên và loại của những ngày trùng. Dùng **Sửa** để đổi thông tin hoặc dấu × để xóa từng ngày.
+
+Mọi tài khoản xem được lịch tháng và cả năm. Chạm tháng để xem chi tiết. Chủ nhật và các ngày nghỉ chung không trừ phép. Việc thêm hoặc xóa lịch chung áp dụng cả cho đơn đang chờ và đã duyệt, bao gồm ngày trong quá khứ. Tổng ngày, giờ và báo cáo được tính lại. Nếu đơn đang chờ trùng toàn bộ lịch nghỉ, người gửi cần sửa hoặc hủy đơn.
 
 ## Tạo và sửa đơn
 
@@ -64,7 +73,7 @@ Hai cột **Xác nhận Sup** và **Xác nhận Head** hiển thị kết quả,
 | HC1 | C | 8 giờ 30 phút | 17 giờ |
 | HC2 | D | 9 giờ 30 phút | 19 giờ |
 
-Tổng giờ nghỉ bằng số ngày nghỉ hợp lệ nhân thời lượng ca. Ứng dụng tự tính khi thay đổi ngày và lưu theo phút. Head of Department có thể điều chỉnh thời lượng tại **Nhân sự & ca** cho đơn mới. Các đơn đã gửi giữ thời lượng lúc tạo, kể cả khi sửa khoảng nghỉ. Thời lượng ca không được lấy từ V6.
+Tổng giờ nghỉ bằng số ngày nghỉ hợp lệ nhân thời lượng ca. Ứng dụng tự tính khi thay đổi ngày và lưu theo phút. Admin có thể điều chỉnh thời lượng tại **Nhân sự → Cài đặt ca** cho đơn mới. Các đơn đã gửi giữ thời lượng lúc tạo, kể cả khi sửa khoảng nghỉ. Thời lượng ca không được lấy từ V6.
 
 Khi nâng cấp, dừng ứng dụng và sao lưu thư mục `instance` trước khi thay mã nguồn. Giữ nguyên thư mục này khi chạy lại. Cơ sở dữ liệu được nâng cấp tự động. Đơn cũ dùng ngày gửi làm ngày viết đơn, ngày nghỉ hợp lệ đầu tiên và cuối cùng làm khoảng nghỉ. Kiểm tra lại quy đổi ca theo bảng trên trước khi sử dụng.
 
@@ -72,10 +81,10 @@ Khi khởi động phiên bản duyệt một cấp, ứng dụng tự xử lý 
 
 ## Quy tắc duyệt và tính phép
 
-- Mỗi đơn chỉ cần một người duyệt. Supervisor duyệt hoặc từ chối đơn của Employee cùng nhóm. Head of Department chỉ xem các đơn nhân viên, chỉ duyệt hoặc từ chối đơn do Supervisor gửi. Head of Department không gửi đơn cho chính mình. Không có vai trò Admin hoặc HR.
+- Mỗi đơn chỉ cần một người duyệt. Supervisor duyệt hoặc từ chối đơn của Employee cùng nhóm. Head of Department chỉ xem các đơn nhân viên, chỉ duyệt hoặc từ chối đơn do Supervisor gửi. Head of Department không gửi đơn cho chính mình.
 - Người gửi có thể hủy khi đơn đang chờ. Từ chối phải có lý do. Đơn đã duyệt được khóa. Mục Phê duyệt hiển thị đơn đang chờ bạn ở mọi tháng.
 - Tính theo ngày trọn vẹn từ thứ Hai tới thứ Bảy, bỏ Chủ nhật và ngày công ty nghỉ. Cho phép nhập bù ngày đã qua. Nghỉ qua năm cần tách đơn. Ứng dụng không đặt hạn mức phép năm cá nhân và không chặn đơn theo số ngày phép đã dùng.
-- **Phép năm đã sử dụng** cộng số ngày AL đã duyệt từ đầu năm đang xem đến hết hôm nay theo giờ Việt Nam. Khi xem năm trước, ứng dụng tính trọn năm đó. Ngày nghỉ trong tương lai chưa tính, kể cả khi đơn đã duyệt. Đơn đang chờ, bị từ chối, đã hủy và các loại phép khác đều không tính. Ví dụ, nếu đã duyệt 3 ngày AL nhưng hôm nay mới là ngày nghỉ đầu tiên thì tổng tăng 1 ngày. Employee và Supervisor xem số cá nhân ở Tổng quan. Head xem số của từng người ở Nhân sự & ca.
+- **Phép năm đã sử dụng** cộng số ngày AL đã duyệt từ đầu năm đang xem đến hết hôm nay theo giờ Việt Nam. Khi xem năm trước, ứng dụng tính trọn năm đó. Ngày nghỉ trong tương lai chưa tính, kể cả khi đơn đã duyệt. Đơn đang chờ, bị từ chối, đã hủy và các loại phép khác đều không tính. Ví dụ, nếu đã duyệt 3 ngày AL nhưng hôm nay mới là ngày nghỉ đầu tiên thì tổng tăng 1 ngày. Employee và Supervisor xem số cá nhân ở Tổng quan. Admin xem số của từng người ở mục Nhân sự.
 - Tính số người đăng ký theo ca, ngày trong toàn bộ phận, gồm đơn đang chờ và đã duyệt. Vượt ngưỡng sẽ cảnh báo khi lập đơn và duyệt, vẫn cho phép tiếp tục. Nhấn ngày trên lịch để xem số lượng. Employee chỉ xem số tổng hợp của ca mình và chi tiết cá nhân. Supervisor chỉ xem thông tin nhân viên trong nhóm và đơn của mình.
 - **Xuất Excel** theo tháng trên màn hình, gồm Tổng hợp, Đơn nghỉ và Theo ngày. Báo cáo lấy toàn bộ dữ liệu trong phạm vi quyền của tháng, không phụ thuộc ô tìm kiếm trên danh sách. Trang Đơn nghỉ hiển thị tổng số giờ nghỉ của cả đơn ngay sau cột Đến ngày. Cột Giờ nghỉ trong tháng, trang Tổng hợp và trang Theo ngày chỉ tính phần thuộc tháng xuất. Giờ trong Excel ở dạng số thập phân, ví dụ 8,5 tương ứng 8 giờ 30 phút. Báo cáo bỏ nội dung lý do và đường dẫn minh chứng.
 - Minh chứng là liên kết HTTPS. Chỉ cấp quyền đọc tài liệu cho người cần xét duyệt.

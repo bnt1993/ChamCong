@@ -1,0 +1,14 @@
+<section class="panel agenda">
+<div class="row"><h2>{{ 'Lịch nghỉ năm ' ~ m.year if year else 'Ngày nghỉ chung' }}</h2>{{ icon('calendar') }}</div>
+{% for d,h in holidays.items() if year or d.startswith(month) %}
+<div class="entry"><span class="stamp {{ h.kind }}">{{ d[8:] }}<small>Th.{{ d[5:7] }}</small></span>
+<div><b>{{ h.name }}</b><small>{{ 'Ngày lễ' if h.kind=='public' else 'Nghỉ công ty' }}</small></div>
+{% if admin %}
+<button class="plain" data-open="holiday" data-holiday='{{ h|tojson }}' aria-label="Sửa ngày {{ d|vn }}">Sửa</button>
+<form data-remove method="post" action="{{ action('holiday') }}">{{ form('holiday') }}
+<input type="hidden" name="view" value="{{ 'year' if year else 'month' }}"><input type="hidden" name="day" value="{{ d }}"><button class="plain danger" name="remove" value="1" aria-label="Xóa ngày {{ d|vn }}">{{ icon('close') }}</button></form>
+{% endif %}
+</div>
+{% else %}<p>Chưa có ngày lễ hoặc ngày nghỉ công ty trong {{ 'năm' if year else 'tháng' }} này.</p>{% endfor %}
+<p class="note">Chủ nhật, ngày lễ và ngày nghỉ công ty không trừ vào phép cá nhân.</p>
+</section>

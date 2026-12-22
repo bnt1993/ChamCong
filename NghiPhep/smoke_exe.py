@@ -50,7 +50,7 @@ def server(exe, work, *args):
                 time.sleep(0.3)
         else:
             raise RuntimeError('App did not start: ' + log.read_text(encoding='utf-8', errors='replace'))
-        assert 'BNT Works' in login
+        assert 'Quản lý nghỉ phép' in login
         assert b'.primary' in fetch('/static/style.css')
         assert b'estimate' in fetch('/static/app.js')
         csrf = re.search(r'name="csrf" value="([^"]+)"', login)[1]
@@ -82,13 +82,22 @@ def scratch_directory():
 
 
 def smoke(binary):
+    if binary.suffix == '.exe':
+        icon = Path('build/NghiPhep.ico').read_bytes()
+        executable = binary.read_bytes()
+        for i in range(10):
+            entry = icon[6+16*i:22+16*i]
+            size = int.from_bytes(entry[8:12], 'little')
+            start = int.from_bytes(entry[12:16], 'little')
+            assert icon[start:start+size] in executable, 'Missing Windows icon'
+        print('Verified 10 embedded icon sizes')
     with scratch_directory() as tmp:
         work = Path(tmp)
         folder = work / 'Nghỉ phép'
         folder.mkdir()
         exe = folder / binary.name
         if binary.suffix == '.py':
-            for name in ('app.py', 'demo.py', 'schema.sql'):
+            for name in ('app.py', 'staff_excel.py', 'demo.py', 'schema.sql'):
                 shutil.copy2(binary.parent / name, folder / name)
             for name in ('static', 'templates'):
                 shutil.copytree(binary.parent / name, folder / name)
@@ -100,12 +109,14 @@ def smoke(binary):
                 if binary.suffix == '.exe':
                     assert 'Nghỉ phép' in console
                 assert ('name="setup"' in login) == first
-                fields = dict(csrf=csrf, code='TEST_HOD', password=password)
+                fields = dict(csrf=csrf, code='TEST_ADMIN', password=password)
                 if first:
-                    fields.update(setup=re.search(r'Setup code: ([a-f0-9]+)', console)[1], name='Trưởng kho')
-                assert 'Trưởng kho' in fetch('/login', fields).decode()
+                    fields.update(setup=re.search(r'Setup code: ([a-f0-9]+)', console)[1], name='Quản trị viên')
+                assert 'Quản trị viên' in fetch('/login', fields).decode()
                 assert (folder / 'instance' / 'leave.db').is_file()
                 assert 'Danh sách nhân sự' in fetch('/?page=team').decode()
+                assert fetch('/staff/template.xlsx').startswith(b'PK')
+                assert b'<svg' in fetch('/static/nghiphep.svg')
         print('First run and restart passed')
         with server(exe, work, '--demo') as (fetch, csrf, _, login):
             home = fetch('/login', dict(csrf=csrf, code='NV01', password='Demo@12345')).decode()
