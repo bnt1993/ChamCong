@@ -36,7 +36,7 @@ jobs:
           python -m PyInstaller --clean --noconfirm --onefile --console --noupx
           --name NghiPhep --add-data "schema.sql:." --add-data "templates:templates"
           --add-data "static:static" --hidden-import demo --hidden-import openpyxl app.py
-      - name: Check Vietnamese paths, setup, persistent data, demo, and Excel on Windows
+      - name: Test EXE, Vietnamese paths, restart, demo and Excel export in a temporary folder
         run: python smoke_exe.py dist/NghiPhep.exe
       - uses: actions/upload-artifact@v4
         with:

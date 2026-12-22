@@ -64,8 +64,25 @@ def server(exe, work, *args):
             proc.wait(timeout=15)
 
 
+@contextmanager
+def scratch_directory():
+    # Windows may briefly keep a handle on the test executable after taskkill.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        try:
+            yield tmp
+        finally:
+            for _ in range(40):
+                try:
+                    shutil.rmtree(tmp)
+                    break
+                except PermissionError:
+                    time.sleep(0.25)
+            else:
+                print('Temporary test files still in use. Leaving cleanup to the runner.')
+
+
 def smoke(binary):
-    with tempfile.TemporaryDirectory() as tmp:
+    with scratch_directory() as tmp:
         work = Path(tmp)
         folder = work / 'Nghỉ phép'
         folder.mkdir()
